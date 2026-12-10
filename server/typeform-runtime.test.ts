@@ -33,7 +33,9 @@ before(async()=>{
  app.post('/api/typeform-webhook',(_req,res)=>{legacy++;res.json({legacy:true});});server=await new Promise<Server>(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});const a=server.address();assert.ok(a&&typeof a!=='string');origin='http://127.0.0.1:'+a.port;
 });
 beforeEach(async()=>{
- await f.reset();await f.client.exec('DROP TRIGGER IF EXISTS fail_original ON scan_typeform_originals;TRUNCATE scan_typeform_review_actions,scan_typeform_service_tasks,scan_typeform_events CASCADE;');await f.client.query('UPDATE scan_typeform_bindings SET form_id=$1',[map.formId]);
+ await f.reset();await f.client.exec('DROP TRIGGER IF EXISTS fail_original ON scan_typeform_originals;TRUNCATE scan_typeform_review_actions,scan_typeform_service_tasks,scan_typeform_events CASCADE;');
+ // The shared fixture uses a fixed October clock; this HTTP test uses the real runtime clock.
+ await f.client.query('UPDATE scan_typeform_bindings SET form_id=$1,expires_at=$2',[map.formId,new Date(Date.now()+24*60*60*1000).toISOString()]);
  connector=true;legacy=0;session=undefined;env={TYPEFORM_ORDER_INTAKE_ENABLED:'true',TYPEFORM_FORM_ID:map.formId,TYPEFORM_EVIDENCE_KEY:key.toString('hex'),TYPEFORM_EVIDENCE_KEY_ID:'synthetic-key-v1',TYPEFORM_WEBHOOK_SECRET:secret,ADMIN_OWNER_EMAIL:f.actor.email,PRIVACY_ADMIN_GOOGLE_BINDINGS:JSON.stringify({[f.actor.id]:f.actor.googleId}),PUBLIC_SITE_URL:'https://website.example.test'};
 });
 after(async()=>{if(server)await new Promise<void>(r=>server.close(()=>r()));await f?.client.close();});
