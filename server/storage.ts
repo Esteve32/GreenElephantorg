@@ -107,11 +107,14 @@ import {
 } from "@shared/schema";
 import { randomUUID } from "crypto";
 import { db } from "./db";
-import { eq, avg, and, lt, lte, isNull, sql, desc } from "drizzle-orm";
+import { eq, avg, and, or, lt, lte, isNull, sql, desc } from "drizzle-orm";
 import { isScanReminderDue } from '../shared/scan-reminder';
 
 // modify the interface with any CRUD methods
 // you might need
+
+type ClientUserUpdate = Partial<Omit<ClientUser, "googleId">>;
+type ClientGoogleProfile = Pick<ClientUser, "email" | "name" | "avatarUrl"> & { googleId: string };
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -269,7 +272,8 @@ export interface IStorage {
   getClientUserByEmail(email: string): Promise<ClientUser | undefined>;
   getClientUserByGoogleId(googleId: string): Promise<ClientUser | undefined>;
   getClientUserByLinkedinSub(linkedinSub: string): Promise<ClientUser | undefined>;
-  updateClientUser(id: string, data: Partial<ClientUser>): Promise<ClientUser | undefined>;
+  updateClientUser(id: string, data: ClientUserUpdate): Promise<ClientUser | undefined>;
+  linkClientUserToGoogle(id: string, profile: ClientGoogleProfile): Promise<boolean>;
   getAllClientUsers(): Promise<ClientUser[]>;
 
   // Client subscriptions
@@ -880,7 +884,8 @@ export class MemStorage implements IStorage {
   async getClientUserByEmail(_email: string): Promise<ClientUser | undefined> { return undefined; }
   async getClientUserByGoogleId(_googleId: string): Promise<ClientUser | undefined> { return undefined; }
   async getClientUserByLinkedinSub(_linkedinSub: string): Promise<ClientUser | undefined> { return undefined; }
-  async updateClientUser(_id: string, _data: Partial<ClientUser>): Promise<ClientUser | undefined> { return undefined; }
+  async updateClientUser(_id: string, _data: ClientUserUpdate): Promise<ClientUser | undefined> { return undefined; }
+  async linkClientUserToGoogle(_id: string, _profile: ClientGoogleProfile): Promise<boolean> { return false; }
   async getAllClientUsers(): Promise<ClientUser[]> { return []; }
   async createClientSubscription(sub: InsertClientSubscription): Promise<ClientSubscription> {
     return { id: randomUUID(), userId: sub.userId, plan: sub.plan, stripeSubscriptionId: sub.stripeSubscriptionId || null, stripeCustomerId: sub.stripeCustomerId || null, status: sub.status || "active", currentPeriodStart: sub.currentPeriodStart || null, currentPeriodEnd: sub.currentPeriodEnd || null, cancelledAt: null, createdAt: new Date() };
@@ -1833,9 +1838,23 @@ export class DatabaseStorage implements IStorage {
     return record;
   }
 
-  async updateClientUser(id: string, data: Partial<ClientUser>): Promise<ClientUser | undefined> {
+  async updateClientUser(id: string, data: ClientUserUpdate): Promise<ClientUser | undefined> {
     const [record] = await db.update(clientUsers).set(data).where(eq(clientUsers.id, id)).returning();
     return record;
+  }
+
+  async linkClientUserToGoogle(id: string, { email, googleId, name, avatarUrl }: ClientGoogleProfile): Promise<boolean> {
+    // Check the email and link in the write itself. Another request can link the account after lookup.
+    const [linked] = await db.update(clientUsers).set({
+      googleId,
+      name: sql`coalesce(nullif(${clientUsers.name}, ''), ${name}, ${clientUsers.name})`,
+      avatarUrl: sql`coalesce(${avatarUrl}, ${clientUsers.avatarUrl})`,
+    }).where(and(
+      eq(clientUsers.id, id),
+      eq(clientUsers.email, email),
+      or(isNull(clientUsers.googleId), eq(clientUsers.googleId, googleId)),
+    )).returning({ id: clientUsers.id });
+    return Boolean(linked);
   }
 
   async getAllClientUsers(): Promise<ClientUser[]> {
