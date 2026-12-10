@@ -13,7 +13,7 @@ const eventSchema = z.object({
   form_response: z.object({
     form_id: reference, token: reference,
     submitted_at: z.string().datetime({ offset: true }).optional(),
-    hidden: z.record(z.unknown()).optional(),
+    hidden: z.record(z.string(), z.unknown()).optional(),
     response_type: z.enum(['completed', 'partial']).optional(),
     answers: z.array(z.unknown()).max(2000).optional(),
   }).passthrough(),
