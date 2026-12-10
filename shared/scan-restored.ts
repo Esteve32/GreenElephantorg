@@ -27,7 +27,7 @@ export const scanLabels = {
       ],
       [
         "10+ AI Coaching Prompts",
-        "Explore your results with the Conscious Communicator GPT or an AI tool you choose. Prepare for conversations, explore blind spots and build micro-habits. AI use is optional."
+        "Use the included prompts to explore your results, prepare for conversations and try a small new habit. AI use is optional."
       ],
       [
         "Video Coaching Library",
