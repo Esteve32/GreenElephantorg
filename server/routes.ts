@@ -4924,7 +4924,7 @@ Analyse the scan data below across ALL 8 lenses, but focus on finding the **top 
     try {
       const { insertCalendarEventSchema } = await import("@shared/schema");
       const parsed = insertCalendarEventSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.errors });
+      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.issues });
       const event = await storage.createCalendarEvent(parsed.data);
       res.status(201).json(event);
     } catch (error: any) {
@@ -4977,7 +4977,7 @@ Analyse the scan data below across ALL 8 lenses, but focus on finding the **top 
     try {
       const { insertWebinarSessionSchema } = await import("@shared/schema");
       const parsed = insertWebinarSessionSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.errors });
+      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.issues });
       const session = await storage.createWebinarSession(parsed.data);
       res.status(201).json(session);
     } catch (error: any) {

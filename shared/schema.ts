@@ -295,7 +295,7 @@ export const insertSignalsQuizResultSchema = createInsertSchema(signalsQuizResul
 }).extend({
   contactId: z.string().nullish(), // Allow string, null, or undefined
   score: z.coerce.number().min(0, "Score must be at least 0").max(100, "Score cannot exceed 100"),
-  answers: z.record(z.any()),
+  answers: z.record(z.string(), z.any()),
 });
 
 export type InsertSignalsQuizResult = z.infer<typeof insertSignalsQuizResultSchema>;
