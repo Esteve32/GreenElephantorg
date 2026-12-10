@@ -32,7 +32,7 @@ const answer = z.discriminatedUnion('type', [
   z.object({ type: z.literal('choices'), field, choices }).strip(),
 ]);
 const responseSchema = z.object({ token: id, submitted_at: z.string().datetime({ offset:true }),
-  hidden: z.record(z.unknown()), answers: z.array(answer).min(1).max(2000),
+  hidden: z.record(z.string(), z.unknown()), answers: z.array(answer).min(1).max(2000),
   response_type: z.literal('completed').optional() }).passthrough();
 
 /** Explicit v1 projection: object-key/answer order is ignored; choice/ranking array order is preserved. */
