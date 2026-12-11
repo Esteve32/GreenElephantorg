@@ -268,6 +268,11 @@
 @media (max-width: 1000px) { .ge-site .footer-sitemap { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .ge-site .footer-sitemap { grid-template-columns: 1fr; gap: 40px; } .ge-site .footer-map { padding-top: 64px; } }
 /* Keep the shared article navigation inside the smallest phone viewport. */
+.ge-site .header .nav-short-label { display: none; }
+@media (max-width: 650px) {
+  .ge-site .header .nav-full-label { display: none; }
+  .ge-site .header .nav-short-label { display: inline; }
+}
 @media (max-width: 380px) { .ge-site .header .nav { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; } .ge-site .header .nav a { min-height: 44px; } }
 
 /* Maeva’s existing quote precedes the coaches in both homepage languages. */

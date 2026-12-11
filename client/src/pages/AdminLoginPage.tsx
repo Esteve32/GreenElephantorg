@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Lock } from "lucide-react";
 import { SiGoogle } from "react-icons/si";
+import { Link } from "wouter";
 import earthImageUrl from "@assets/generated_images/earth_from_space_without_aurora.png";
 
 export default function AdminLoginPage() {
@@ -147,6 +148,12 @@ export default function AdminLoginPage() {
               <p className="text-sm text-white/60">
                 Google sign-in is required. Shared admin passwords are no longer supported.
                 Open the help below if you cannot sign in.
+              </p>
+
+              <p>
+                <Link href="/admin/owner-passkey" className="text-sm text-white/80 underline underline-offset-4">
+                  Website owner sign-in with a passkey
+                </Link>
               </p>
 
               <AdminLoginHelp />

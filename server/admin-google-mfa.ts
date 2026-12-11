@@ -7,7 +7,7 @@ export class AdminMfaError extends Error {
 
 // The injected verifier is for isolated tests; production always uses Google's
 // signature verifier and its fixed Google certificate endpoint/cache.
-export async function verifyAdminGoogleMfa(
+async function verifiedAdminGoogleClaims(
   token: unknown, clientId: string, nonce: string,
   client: Pick<typeof verifier, 'verifyIdToken'> = verifier,
   now = Math.floor(Date.now() / 1000),
@@ -34,14 +34,34 @@ export async function verifyAdminGoogleMfa(
       || (claims.iat as number) > now + 60 || (claims.iat as number) >= (claims.exp as number)
       || (claims.nbf !== undefined && (!Number.isInteger(claims.nbf) || (claims.nbf as number) > now + 60)))
     throw new AdminMfaError('invalid_identity');
+  return {
+    claims,
+    identity: {
+      id: claims.sub, email: claims.email.toLowerCase(),
+      name: typeof claims.name === 'string' ? claims.name : undefined,
+      picture: typeof claims.picture === 'string' ? claims.picture : undefined,
+    },
+  };
+}
+
+export async function verifyAdminGoogleIdentity(
+  token: unknown, clientId: string, nonce: string,
+  client: Pick<typeof verifier, 'verifyIdToken'> = verifier,
+  now = Math.floor(Date.now() / 1000),
+) {
+  return (await verifiedAdminGoogleClaims(token, clientId, nonce, client, now)).identity;
+}
+
+export async function verifyAdminGoogleMfa(
+  token: unknown, clientId: string, nonce: string,
+  client: Pick<typeof verifier, 'verifyIdToken'> = verifier,
+  now = Math.floor(Date.now() / 1000),
+) {
+  const { claims, identity } = await verifiedAdminGoogleClaims(token, clientId, nonce, client, now);
   if (!Array.isArray(claims.amr) || !claims.amr.every(v => typeof v === 'string') || !claims.amr.includes('mfa')
       || !Number.isInteger(claims.auth_time) || (claims.auth_time as number) <= 0
       || (claims.auth_time as number) > now + 60
       || (claims.auth_time as number) > (claims.iat as number) + 60)
     throw new AdminMfaError('mfa_unverified');
-  return {
-    id: claims.sub, email: claims.email.toLowerCase(), authTime: (claims.auth_time as number) * 1000,
-    name: typeof claims.name === 'string' ? claims.name : undefined,
-    picture: typeof claims.picture === 'string' ? claims.picture : undefined,
-  };
+  return { ...identity, authTime: (claims.auth_time as number) * 1000 };
 }

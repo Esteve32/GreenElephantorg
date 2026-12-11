@@ -14,7 +14,7 @@ import { AnalyticsConsent } from '@/components/AnalyticsConsent';
 
 import NotFound from "@/pages/not-found";
 
-const pagesWithCustomFooter = ['/resources', '/prompts', '/connect', '/webinars', '/programs', '/periodic-table', '/portal', '/admin/login', '/admin/training', '/myfive'];
+const pagesWithCustomFooter = ['/resources', '/prompts', '/connect', '/webinars', '/programs', '/periodic-table', '/portal', '/admin/login', '/admin/owner-passkey', '/admin/training', '/myfive'];
 
 function shouldHideGlobalFooter(location: string): boolean {
   return pagesWithCustomFooter.some(path =>
@@ -55,6 +55,7 @@ const TermsOfServicePage = lazy(() => import("@/pages/TermsOfServicePage"));
 const CookiePolicyPage = lazy(() => import("@/pages/CookiePolicyPage"));
 const AIPolicyPage = lazy(() => import("@/pages/AIPolicyPage"));
 const AdminLoginPage = lazy(() => import("@/pages/AdminLoginPage"));
+const AdminOwnerPasskey = lazy(() => import("@/pages/AdminOwnerPasskey"));
 const AdminSubmissionsPage = lazy(() => import("@/pages/AdminSubmissionsPage"));
 const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
 const ForExecutiveAssistantsPage = lazy(() => import("@/pages/ForExecutiveAssistantsPage"));
@@ -188,6 +189,7 @@ function Router() {
         <Route path="/cookies" component={CookiePolicyPage} />
         <Route path="/ai-policy" component={AIPolicyPage} />
         <Route path="/admin/login" component={AdminLoginPage} />
+        <Route path="/admin/owner-passkey" component={AdminOwnerPasskey} />
         <Route path="/admin/submissions" component={AdminSubmissionsPage} />
         <Route path="/admin">{() => <Redirect to="/admin/login" />}</Route>
         <Route path="/dashboard" component={DashboardPage} />

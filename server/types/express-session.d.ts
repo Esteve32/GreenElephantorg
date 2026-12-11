@@ -10,6 +10,15 @@ declare module "express-session" {
     adminAuthenticatedAt?: number;
     adminMfaVerified?: boolean;
     adminGoogleAuthTime?: number;
+    adminOwnerPasskeyProof?: { credentialId: string; verifiedAt: number };
+    adminOwnerPasskeyPending?: {
+      adminUserId: string;
+      googleSubject: string;
+      email: string;
+      expiresAt: number;
+      nonce: string;
+    };
+    adminOAuthOwnerPasskey?: boolean;
     adminOAuthNonce?: string;
     adminOAuthStartedAt?: number;
     adminOAuthVerifier?: string;

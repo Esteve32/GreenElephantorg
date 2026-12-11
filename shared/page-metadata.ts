@@ -204,6 +204,7 @@ export const REGISTERED_PAGE_PATHS = [
   "/cookies",
   "/ai-policy",
   "/admin/login",
+  "/admin/owner-passkey",
   "/admin/submissions",
   "/admin",
   "/dashboard",

@@ -12,6 +12,7 @@ import { changeAdminTeamAudited } from './admin-team-store';
 import { registerPrivacyAdminRoutes } from './privacy-admin-routes';
 import { readPrivacyWithdrawalsAudited } from './privacy-admin-store';
 import { registerAdminGoogleRoutes } from './admin-google-routes';
+import type { OwnerPasskeyGoogleAccess } from './admin-owner-passkey-routes';
 import { registerEmailPreferenceRoutes } from './email-preference-routes';
 import { eq } from 'drizzle-orm';
 import { publicAnalyticsConfig, validMeasurementId } from '../shared/marketing-analytics';
@@ -79,7 +80,7 @@ if (STRIPE_KEY) {
   console.warn('  To enable payments, add STRIPE_SECRET_KEY to your deployment secrets.');
 }
 
-export async function registerRoutes(app: Express): Promise<Server> {
+export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoogleAccess): Promise<Server> {
   // Register before the legacy body-copying audit helper. Every RoPA read/write
   // has a minimal durable audit inside its own database transaction.
   registerRopaRoutes(app, {
@@ -1197,10 +1198,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerAdminSessionRoutes(app, {
     findAdmin: id => storage.getAdminUserById(id),
     owner: () => process.env.ADMIN_OWNER_EMAIL,
+    auditLogout: email => logAuditEvent(email, "admin_logout", "/admin"),
   });
 
   registerAdminGoogleRoutes(app, {
     storage,
+    ownerPasskey,
     config: () => ({ clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET, owner: process.env.ADMIN_OWNER_EMAIL }),
     baseUrl: async req => (await import('./portal-auth')).getBaseUrl(req),
     audit: async (email, action, resource, details) => {
@@ -1502,23 +1505,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.error("Calendly scheduled events error:", error instanceof Error ? error.message : error);
       res.status(500).json({ message: "Error fetching Calendly scheduled events" });
     }
-  });
-
-  // Admin logout endpoint
-  app.post("/api/admin/logout", async (req, res) => {
-    const email = req.session?.adminEmail;
-    if (req.session) {
-      req.session.isAdmin = false;
-      req.session.adminUserId = undefined;
-      req.session.adminEmail = undefined;
-      req.session.adminRole = undefined;
-      req.session.adminGoogleSubject = undefined;
-      req.session.adminAuthenticatedAt = undefined;
-    }
-    if (email) {
-      logAuditEvent(email, "admin_logout", "/admin");
-    }
-    res.json({ message: "Logged out successfully" });
   });
 
   registerAdminTeamRoutes(app, {

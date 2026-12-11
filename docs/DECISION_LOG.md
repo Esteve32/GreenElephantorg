@@ -6,10 +6,10 @@ requirements: docs/PRD.md
 project_index: docs/project-index.json
 ---
 
-# Green Elephant — Project Decision Log v11.28.8
+# Green Elephant — Project Decision Log v11.28.9
 
-**Document Version:** `11.28.8`
-**Last Updated:** `2026-10-15T18:56:03+03:00`
+**Document Version:** `11.28.9`
+**Last Updated:** `2026-12-11T21:42:41+02:00`
 
 One decision log serves both projects. Project-qualified IDs prevent a MyFive
 decision from being mistaken for an AI literacy decision. Legacy `DEC-xxx` IDs
@@ -35,6 +35,7 @@ A recording command does not grant approval. Do not change historical rows.
 | Version | Recorded at | Approved by | Change summary |
 | :--- | :--- | :--- | :--- |
 <!-- PROJECT_DECISION_LEDGER_ROWS -->
+| 11.28.9 | 2026-12-11T21:42:41+02:00 | Estève Pannetier — S06.2, 11 December 2026, local build and test | AI-LIT DEC-AIL-106: approve and prepare owner Google sign-in with a website passkey |
 | 11.28.8 | 2026-10-15T18:56:03+03:00 | Estève Pannetier — explicit publish-to-main and Replit-handover request, 15 October 2026 | AI-LIT DEC-AIL-104: owner authorises checked source PR publication and main merges before exact-commit Replit handover; live gates retained |
 | 11.28.7 | 2026-10-15T18:31:39+03:00 | Esteve Pannetier — explicit A and service-email safeguards request, 15 October 2026; local implementation only | AI-LIT: prepare disabled purchased-service approval, permanent send claims and Resend delivery controls; reserve database and release validation to Replit |
 | 11.28.6 | 2026-10-15T17:50:45+03:00 | Estève Pannetier | AI-LIT DEC-AIL-102: implement encrypted same-link Typeform intake, owner evidence and no-send recovery behind disabled flags |
@@ -2561,6 +2562,14 @@ decision here when Estève selects one; do not silently change its status.
 - **Evidence at preparation:** PR #64 head55ff1e43acf144ab9c7a6c2ccd7137c848318912 passed GitHub Source build and was merged at106f8eeb4735bdc3a335f2a1425189f8210b3d8e. The service-email working tree retains the54 passing focused non-database checks and prepared Replit SQL companion described in DEC-AIL-103; its PR/CI/merge must be verified before claiming main contains it. Publication status and final SHA are recorded in the GitHub PR and private release handover rather than predicted here.
 - **Activation boundary:** new runtime flags remain OFF and the saved queue starts paused. The Replit agent owns identified database validation, migration/backup/rollback review, deployment configuration and provider/scheduler checks. Exact real messages/recipients require human approval; Estève personally selects Republish. Issue #31 remains open until verified deployment; issue #43 remains deferred with analytics OFF. Wider privacy and full French coverage retain their open acceptance gates.
 - **Affected/cross-check:** AI-LIT-REQ-010/035/036/076/089/105/106; DEC-AIL-102/103. Website base55ff1e43acf144ab9c7a6c2ccd7137c848318912 plus this working tree; prerequisite merged main106f8eeb4735bdc3a335f2a1425189f8210b3d8e. OS main freshly resolved and PRD/log read at83391d8520a6bfb2e010590686d6e32797490b62; GEOS-REQ-002/003/004/005 checked. Website release/email boundary only, with no shared-contract adoption or Notion/Google OS transfer; no paired OS PR is needed.
+
+<a id="dec-ail-106"></a>
+### DEC-AIL-106 — Prepare owner-only access with a website passkey
+
+- **Approved scope.** On 11 December 2026, Estève selected “Build and test the owner passkey” in the S06.2 workshop. Google remains in Testing. First live setup, activation and the newsletter stay pending.
+- **Decision.** Under AI-LIT-REQ-101/102/104, accept signed Google identity followed by a Green Elephant website passkey for the existing active named owner only. Require a separately supervised setup code, fresh single-use challenges and a verified device user for both setup and sign-in. Keep the existing named privacy binding and the Google-only evidence rule in DEC-AIL-086/088 for the ordinary sign-in route.
+- **Local candidate.** The site checks the registered passkey before granting a fresh session and checks that passkey is still active on each request. A feature switch defaults off. The candidate starts from the released tree `9ce20f5cfed1a899b4b80a052f1e20ed76bec699`. Local checks use synthetic accounts and a disposable credential. S06.2 remains open until Estève can open the live privacy view.
+- **Cross-check.** GreenElephantOS main PRD and decision log confirm GEOS-REQ-001/002/005 and DEC-GEOS-001/003. This is website access only, with no change to shared contracts or an OS data flow.
 
 ## MY5 pause and historical decisions
 
