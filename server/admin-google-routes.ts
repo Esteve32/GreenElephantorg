@@ -6,7 +6,7 @@ import { validAdminOAuthState } from './privacy-admin-access';
 import { AdminMfaError, verifyAdminGoogleMfa } from './admin-google-mfa';
 
 type AdminStore = Pick<IStorage, 'getAdminUserByGoogleId' | 'getAdminUserByEmail' | 'updateAdminUser'
-  | 'getClientUserByEmail' | 'createClientUser' | 'updateClientUser'>;
+  | 'getClientUserByEmail' | 'createClientUser' | 'linkClientUserToGoogle'>;
 export function registerAdminGoogleRoutes(app: Express, deps: {
   storage: AdminStore;
   config: () => { clientId?: string; clientSecret?: string; owner?: string };
@@ -102,8 +102,8 @@ export function registerAdminGoogleRoutes(app: Express, deps: {
       const client = await deps.storage.getClientUserByEmail(identity.email);
       if (!client) await deps.storage.createClientUser({ email: identity.email, name: identity.name || admin.name || undefined,
         googleId: identity.id, avatarUrl: identity.picture });
-      else if (!client.googleId) await deps.storage.updateClientUser(client.id, { googleId: identity.id,
-        avatarUrl: identity.picture || client.avatarUrl, name: client.name || identity.name });
+      else if (client.googleId === null) await deps.storage.linkClientUserToGoogle(client.id, { email: client.email,
+        googleId: identity.id, avatarUrl: identity.picture || null, name: identity.name || null });
       await regenerate(req);
       Object.assign(req.session, { isAdmin: true, adminUserId: admin.id, adminEmail: admin.email, adminRole: role,
         adminGoogleSubject: identity.id, adminAuthenticatedAt: Date.now(),

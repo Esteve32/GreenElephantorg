@@ -13,6 +13,7 @@ const owner = { id: 'owner', email: 'owner@example.invalid', googleId: '12345', 
 const daily = { ...owner, id: 'daily', email: 'daily@greenelephant.org', googleId: '24680', role: 'admin' };
 const ordinary = { ...owner, id: 'ordinary', email: 'ordinary@greenelephant.org', googleId: '67890', role: 'admin' };
 let actor = owner, configured = true, failure = '', providerCalls = 0, writes = 0, expectedNonce = '';
+let unlinkedPortalFixture = false, portalLinkAttempts = 0;
 let server: Server, origin: string;
 const store = new session.MemoryStore();
 const storeSet = store.set.bind(store);
@@ -30,7 +31,17 @@ before(async () => {
       getAdminUserByGoogleId: async () => failure === 'unknown' ? undefined : actor,
       getAdminUserByEmail: async () => undefined,
       updateAdminUser: async () => { writes++; return actor; },
-      getClientUserByEmail: async () => { if (failure === 'portal') throw Error('private provider detail'); return { googleId: actor.googleId }; },
+      getClientUserByEmail: async () => {
+        if (failure === 'portal') throw Error('private provider detail');
+        return { id: 'portal-fixture', email: actor.email, googleId: unlinkedPortalFixture ? null : actor.googleId };
+      },
+      linkClientUserToGoogle: async (id: string, profile: { email: string; googleId: string }) => {
+        portalLinkAttempts += 1;
+        assert.equal(id, 'portal-fixture');
+        assert.equal(profile.email, actor.email);
+        assert.equal(profile.googleId, actor.googleId);
+        return false;
+      },
     } as any,
     audit: async () => { if (failure === 'audit') throw Error('private audit detail'); },
     fetch: async (_url, opts) => {
@@ -87,6 +98,20 @@ test('owner, privacy delegate and ordinary administrator keep separate rights af
     assert.equal(check.canManageTeam, person === owner);
   }
   actor = owner;
+});
+test('admin sign-in uses the guarded portal link and keeps its separate admin session when the link is declined', async () => {
+  unlinkedPortalFixture = true;
+  try {
+    const before = portalLinkAttempts;
+    const flow = await start();
+    const res = await request(flow.callback, flow.cookie);
+    assert.equal(res.headers.get('location'), '/admin/submissions');
+    assert.equal(portalLinkAttempts, before + 1);
+    const check = await (await request('/api/admin/check', cookieOf(res))).json();
+    assert.equal(check.isAuthenticated, true);
+  } finally {
+    unlinkedPortalFixture = false;
+  }
 });
 test('configuration and session failures return login help instead of raw JSON or provider redirects', async () => {
   configured = false;

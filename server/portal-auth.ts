@@ -1,5 +1,6 @@
 import { requireAdminAuth } from "./auth";
 import { publicSiteOrigin } from './delivery-security';
+import { SITE_ORIGIN } from "@shared/page-metadata";
 import type { Express, Request, Response, NextFunction } from "express";
 import { storage } from "./storage";
 import { scrypt, randomBytes, timingSafeEqual } from "crypto";
@@ -9,6 +10,14 @@ import { sendPasswordResetEmail } from "./email-notifications";
 // Email/OAuth origins never come from untrusted request or forwarded headers.
 export function getBaseUrl(_req: Request): string {
   return publicSiteOrigin(process.env.PUBLIC_SITE_URL);
+}
+
+const portalGoogleStartPath = "/api/portal/auth/google";
+const portalGoogleCallbackPath = `${portalGoogleStartPath}/callback`;
+
+function getPortalGoogleCallbackUrl(): string {
+  const origin = publicSiteOrigin(process.env.PUBLIC_SITE_URL || SITE_ORIGIN);
+  return `${origin}${portalGoogleCallbackPath}`;
 }
 
 async function isAdminUser(email: string): Promise<boolean> {
@@ -373,22 +382,27 @@ export function registerPortalRoutes(app: Express) {
     }
   });
 
-  app.get("/api/portal/auth/google", async (req, res) => {
+  app.get(portalGoogleStartPath, async (req, res) => {
     const clientId = process.env.GOOGLE_CLIENT_ID;
     if (!clientId) {
       return res.status(503).json({ message: "Google login is not configured yet" });
     }
 
-    const baseUrl = getBaseUrl(req);
-    if (baseUrl.includes(".replit.dev")) {
+    const redirectUri = getPortalGoogleCallbackUrl();
+    if (redirectUri.includes(".replit.dev")) {
       console.log("Portal Google OAuth: dev domain detected, redirecting to login with dev_google error");
       return res.redirect("/portal/login?error=dev_google");
+    }
+
+    // Start on the callback host before saving state in a host-only session.
+    const requestHost = req.headers.host?.toLowerCase().replace(/:\d+$/, "");
+    if (requestHost === "www.greenelephant.org" && redirectUri === `${SITE_ORIGIN}${portalGoogleCallbackPath}`) {
+      return res.redirect(`${SITE_ORIGIN}${portalGoogleStartPath}`);
     }
 
     const oauthNonce = randomBytes(24).toString("hex");
     req.session.googleOAuthState = oauthNonce;
 
-    const redirectUri = `${baseUrl}/api/portal/auth/google/callback`;
     const scope = encodeURIComponent("openid email profile");
     const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scope}&access_type=offline&prompt=select_account&state=${oauthNonce}`;
 
@@ -399,7 +413,7 @@ export function registerPortalRoutes(app: Express) {
     });
   });
 
-  app.get("/api/portal/auth/google/callback", async (req, res) => {
+  app.get(portalGoogleCallbackPath, async (req, res) => {
     try {
       const { code, state, error: googleError } = req.query;
 
@@ -425,7 +439,7 @@ export function registerPortalRoutes(app: Express) {
         return res.redirect("/portal/login?error=not_configured");
       }
 
-      const redirectUri = `${getBaseUrl(req)}/api/portal/auth/google/callback`;
+      const redirectUri = getPortalGoogleCallbackUrl();
 
       const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
         method: "POST",
@@ -452,6 +466,10 @@ export function registerPortalRoutes(app: Express) {
       if (!googleUser.email) {
         return res.redirect("/portal/login?error=no_email");
       }
+      const googleId = googleUser.id;
+      if (typeof googleId !== "string" || !googleId.trim()) {
+        return res.redirect("/portal/login?error=callback_failed");
+      }
 
       const portalEnabled = await isPortalLoginEnabled();
       const adminUser = await isAdminUser(googleUser.email);
@@ -459,21 +477,25 @@ export function registerPortalRoutes(app: Express) {
         return res.redirect("/portal/login?error=portal_disabled");
       }
 
-      let user = await storage.getClientUserByGoogleId(googleUser.id);
+      let user = await storage.getClientUserByGoogleId(googleId);
 
       if (!user) {
         user = await storage.getClientUserByEmail(googleUser.email.toLowerCase());
         if (user) {
-          user = await storage.updateClientUser(user.id, {
-            googleId: googleUser.id,
-            avatarUrl: googleUser.picture || user.avatarUrl,
-            name: user.name || googleUser.name,
-          }) || user;
+          const linked = await storage.linkClientUserToGoogle(user.id, {
+            email: user.email,
+            googleId,
+            avatarUrl: googleUser.picture || null,
+            name: googleUser.name || null,
+          });
+          if (!linked) {
+            return res.redirect("/portal/login?error=callback_failed");
+          }
         } else {
           user = await storage.createClientUser({
             email: googleUser.email.toLowerCase(),
             name: googleUser.name,
-            googleId: googleUser.id,
+            googleId,
             avatarUrl: googleUser.picture,
           });
         }
