@@ -898,6 +898,23 @@ evidence; the agent did not inspect live settings. Live sign-in, signed claims, 
 delivery and recovery acceptance remain pending. Existing owner and two-account privacy
 assignments remain unchanged, including ordinary access for the secondary admin.
 
+#### Owner access while Google is in Testing — 11 December 2026
+
+Under S06.2, Estève approved a local candidate for AI-LIT-REQ-101/102/104
+(DEC-AIL-106). The approved website owner must sign in to their existing
+Google account, then use a passkey verified by the Green Elephant site.
+The website matches the signed Google identity to the existing active owner
+record. A separately verified operator supervises first setup with a one-time
+code. The website grants a fresh session only after a passkey assertion that
+verifies the user's presence and identity on their device. Owner sessions last
+up to 30 minutes and require an active passkey on each request. The existing
+named privacy binding still controls access to the privacy view.
+
+The route is off by default. Ordinary administrator sign-in still requires the
+signed Google MFA and sign-in time claims. Live acceptance requires a reviewed
+release, supervised setup and Estève opening the privacy view. See the
+[owner setup and recovery procedure](operations/admin-access-recovery.md#owner-website-passkey-while-google-is-in-testing).
+
 Beginner troubleshooting acceptance (DEC-AIL-088): explain technical terms on first
 use; aim for eighth-grade English, short sentences and one action per step. Each
 guide states what happened, what to try first, the expected result, and what to do

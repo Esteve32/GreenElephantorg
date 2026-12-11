@@ -133,6 +133,52 @@ Provider tokens, old GET side effects and the wider customer portal require thei
 own reviews. No OS adapter, Notion transfer, email send or provider setting is
 changed by this local transition.
 
+## Owner website passkey while Google is in Testing
+
+This S06.2 candidate is off by default. It requires the existing owner's
+approved Google account and a passkey registered with `https://greenelephant.org`.
+A passkey lets the device confirm who is using it before the site opens the
+owner session. The usual Google sign-in still requires Google's signed MFA and
+sign-in time. The owner route also depends on Google accepting the account and
+returning to the same browser session.
+
+### First setup after an approved release
+
+1. Through independently authorised operator access, verify the existing active
+   owner record, its Google subject, `ADMIN_OWNER_EMAIL` and the explicit
+   `PRIVACY_ADMIN_GOOGLE_BINDINGS` entry. If anything is missing or different,
+   use the scoped operator repair procedure before enabling setup. Preserve the
+   existing owner's record and audit history.
+2. Verify the production database recovery point and application role, and apply
+   only the reviewed `20261211_admin_owner_passkeys.sql` migration. Keep the site
+   on the reviewed release with the intended admin callback returning to the
+   HTTPS apex host. Confirm the exact source and callback in the release receipt.
+3. During supervised setup, generate a random 32-byte code encoded as 43
+   base64url characters. Provision only its lowercase SHA-256 digest in the
+   deployment setting `ADMIN_OWNER_PASSKEY_ENROLLMENT_SHA256`, and enable
+   `ADMIN_OWNER_PASSKEY_ENABLED` for the reviewed deployment. Provide the code
+   only to the independently verified owner by a secure channel. Keep the code,
+   digest, sign-in URLs and browser data out of workstream evidence.
+4. The owner opens **Website owner sign-in**, chooses their approved Google
+   account, enters the setup code and follows their device's passkey prompt.
+   The owner then uses the new passkey and checks they can open **RoPA & Privacy**.
+   The site invalidates the code once used. Remove its deployment setting after
+   setup. Check that regular owner sign-in works without entering a code again.
+5. Record the deployment, date, authorised operator and observed access result.
+   Record only the outcome of the passkey and audit checks. Google stays in
+   Testing. Keep the newsletter on hold for the separate consent checks.
+
+### Loss, revocation and rollback
+
+If the passkey is lost, the operator verifies owner identity and obtains scoped
+approval as above. Revoke the exact active credential and record the reason
+without deleting its history or reusing its setup code. Revoke affected sessions,
+then verify the old credential and sessions fail. Supervise setup with a fresh
+code when approved. A user signing in only with Google cannot replace a passkey.
+For rollback, disable the feature and clear its setup digest. Existing website
+passkey sessions lose admin access on their next request. Preserve the additive
+tables and audit history if reverting the website to the reviewed prior source.
+
 ## Approved MFA package A — 8 October 2026
 
 Estève confirms that he controls Google Workspace for the greenelephant.org

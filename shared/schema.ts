@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, jsonb, timestamp, integer, index, uniqueIndex, check } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, jsonb, timestamp, integer, bigint, index, uniqueIndex, check } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -958,6 +958,39 @@ export const insertAdminUserSchema = createInsertSchema(adminUsers).omit({
 
 export type InsertAdminUser = z.infer<typeof insertAdminUserSchema>;
 export type AdminUser = typeof adminUsers.$inferSelect;
+
+export const adminOwnerPasskeys = pgTable('admin_owner_passkeys', {
+  id: varchar('id', { length: 2048 }).primaryKey(),
+  adminUserId: varchar('admin_user_id').notNull().references(() => adminUsers.id, { onDelete: 'restrict' }),
+  googleSubject: varchar('google_subject', { length: 128 }).notNull(),
+  publicKey: text('public_key').notNull(),
+  counter: bigint('counter', { mode: 'number' }).notNull(),
+  enrollmentDigest: varchar('enrollment_digest', { length: 64 }).notNull(),
+  enrolledAt: timestamp('enrolled_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+}, t => [
+  uniqueIndex('admin_owner_passkeys_enrollment_unique').on(t.enrollmentDigest),
+  uniqueIndex('admin_owner_passkeys_active_unique').on(t.adminUserId).where(sql`${t.revokedAt} IS NULL`),
+  check('admin_owner_passkeys_id_check', sql`${t.id} ~ '^[A-Za-z0-9_-]+$'`),
+  check('admin_owner_passkeys_subject_check', sql`${t.googleSubject} ~ '^[0-9]{1,128}$'`),
+  check('admin_owner_passkeys_key_check', sql`length(${t.publicKey}) <= 16384 AND ${t.publicKey} ~ '^[A-Za-z0-9_-]+$'`),
+  check('admin_owner_passkeys_counter_check', sql`${t.counter} BETWEEN 0 AND 4294967295`),
+  check('admin_owner_passkeys_enrollment_check', sql`${t.enrollmentDigest} ~ '^[a-f0-9]{64}$'`),
+]);
+
+export const adminOwnerPasskeyChallenges = pgTable('admin_owner_passkey_challenges', {
+  adminUserId: varchar('admin_user_id').primaryKey().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  googleSubject: varchar('google_subject', { length: 128 }).notNull(),
+  binding: varchar('binding', { length: 256 }).notNull(),
+  purpose: text('purpose').$type<'registration' | 'authentication'>().notNull(),
+  challenge: varchar('challenge', { length: 256 }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, t => [
+  check('admin_owner_passkey_challenges_subject_check', sql`${t.googleSubject} ~ '^[0-9]{1,128}$'`),
+  check('admin_owner_passkey_challenges_binding_check', sql`length(${t.binding}) > 0`),
+  check('admin_owner_passkey_challenges_purpose_check', sql`${t.purpose} IN ('registration', 'authentication')`),
+  check('admin_owner_passkey_challenges_value_check', sql`${t.challenge} ~ '^[A-Za-z0-9_-]+$'`),
+]);
 
 export const auditLogs = pgTable("audit_logs", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

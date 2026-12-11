@@ -2,7 +2,10 @@ import { registerPublicHttp, apiNotFound, publicErrorHandler } from "./public-ht
 import express, { type Request, Response, NextFunction } from "express";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
-import { pool } from "./db";
+import { db, pool } from "./db";
+import { storage } from "./storage";
+import { registerOwnerPasskeyRoutes } from "./admin-owner-passkey-routes";
+import { createOwnerPasskeyStore } from "./admin-owner-passkey-store";
 import { registerRoutes } from "./routes";
 import { registerPortalRoutes } from "./portal-auth";
 import { setupVite, serveStatic, log } from "./vite";
@@ -55,6 +58,9 @@ app.use('/api/typeform-webhook', express.raw({
 // Resend delivery callbacks keep their exact signed bytes and a small body limit.
 app.use('/api/webhooks/resend-service', express.json({limit:'128kb',verify:(req,_res,buf)=>{req.rawBody=buf;}}));
 
+// Owner passkey requests have a small limit and no raw-body copy.
+app.use('/api/admin/auth/owner-passkey', express.json({ limit: '32kb' }));
+
 // Global JSON parser for all other routes
 app.use(express.json({
   limit: '10mb',
@@ -75,8 +81,18 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  // Recheck the passkey session before any admin handlers, and keep the setup
+  // payload out of the legacy admin body-audit middleware.
+  const ownerPasskey = registerOwnerPasskeyRoutes(app, {
+    store: createOwnerPasskeyStore(db),
+    enabled: () => process.env.ADMIN_OWNER_PASSKEY_ENABLED === 'true',
+    owner: () => process.env.ADMIN_OWNER_EMAIL,
+    enrollmentSha256: () => process.env.ADMIN_OWNER_PASSKEY_ENROLLMENT_SHA256,
+    findAdminById: id => storage.getAdminUserById(id),
+    findAdminBySubject: subject => storage.getAdminUserByGoogleId(subject),
+  });
   registerPortalRoutes(app);
-  const server = await registerRoutes(app);
+  const server = await registerRoutes(app, ownerPasskey);
   app.use("/api", apiNotFound);
 
   app.use(publicErrorHandler);

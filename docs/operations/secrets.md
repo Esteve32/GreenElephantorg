@@ -24,7 +24,7 @@ remain to be verified inside Replit without copying credentials into this reposi
 
 | Group | Names |
 | --- | --- |
-| Restricted admin configuration | `ADMIN_OWNER_EMAIL`, `PRIVACY_ADMIN_GOOGLE_BINDINGS` (private assignments, blank by default; no values in Git) |
+| Restricted admin configuration | `ADMIN_OWNER_EMAIL`, `PRIVACY_ADMIN_GOOGLE_BINDINGS`, `ADMIN_OWNER_PASSKEY_ENABLED` (off by default), `ADMIN_OWNER_PASSKEY_ENROLLMENT_SHA256` (supervised first setup only) |
 | Core | `DATABASE_URL`, `SESSION_SECRET`, `PORT`, `NODE_ENV`, `PUBLIC_SITE_URL` |
 | Replit platform | `REPL_ID`, `REPLIT_DEV_DOMAIN`, `REPLIT_CONNECTORS_HOSTNAME`, `REPL_IDENTITY`, `WEB_REPL_RENEWAL` |
 | Email | `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `EMAIL_UNSUBSCRIBE_SECRET` |

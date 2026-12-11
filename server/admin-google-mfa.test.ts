@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { google } from 'googleapis';
-import { verifyAdminGoogleMfa } from './admin-google-mfa';
+import { verifyAdminGoogleIdentity, verifyAdminGoogleMfa } from './admin-google-mfa';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const client = new google.auth.OAuth2();
@@ -40,6 +40,14 @@ test('missing, malformed and implied MFA evidence is refused', async () => {
     { amr: ['pwd', 'sms'] }, { amr: ['mfa', 7] }, { auth_time: undefined }, { auth_time: '1234' },
     { auth_time: 0 }, { auth_time: now + 1000 }])
     await assert.rejects(verifyAdminGoogleMfa(token(patch), 'fixture-client', fixtureNonce, client, now), /mfa_unverified/);
+});
+test('owner passkey step verifies signed identity even when Google supplies no MFA claims', async () => {
+  const identityOnly = token({ amr: undefined, auth_time: undefined });
+  const identity = await verifyAdminGoogleIdentity(identityOnly, 'fixture-client', fixtureNonce, client, now);
+  assert.equal(identity.id, '12345');
+  assert.equal(Object.hasOwn(identity, 'authTime'), false);
+  await assert.rejects(verifyAdminGoogleMfa(identityOnly, 'fixture-client', fixtureNonce, client, now), /mfa_unverified/);
+  await assert.rejects(verifyAdminGoogleIdentity(identityOnly, 'fixture-client', 'b'.repeat(64), client, now), /invalid_identity/);
 });
 test('a token from a different attempt and sessions lacking MFA provenance cannot be reused', async () => {
   await assert.rejects(verifyAdminGoogleMfa(token(), 'fixture-client', 'b'.repeat(64), client, now), /invalid_identity/);

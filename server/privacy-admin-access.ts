@@ -1,8 +1,8 @@
-import { hasVerifiedAdminMfa } from './admin-mfa-session';
+import { hasVerifiedAdminMfa, PRIVACY_SESSION_MS } from './admin-mfa-session';
 import { adminRoleFor } from '@shared/admin-access-policy';
 import type { SessionData } from 'express-session';
 
-export const PRIVACY_SESSION_MS = 30 * 60 * 1000;
+export { PRIVACY_SESSION_MS };
 export interface PrivacyAdminIdentity {
   id: string; email: string; googleId: string | null; role: string; isActive: string;
 }

@@ -1,9 +1,10 @@
 import { randomBytes, createHash } from 'node:crypto';
-import type { Express, Request } from 'express';
+import type { Express, Request, Response } from 'express';
 import type { IStorage } from './storage';
 import { adminRoleFor, normalizeAdminEmail } from '@shared/admin-access-policy';
 import { validAdminOAuthState } from './privacy-admin-access';
-import { AdminMfaError, verifyAdminGoogleMfa } from './admin-google-mfa';
+import { AdminMfaError, verifyAdminGoogleIdentity, verifyAdminGoogleMfa } from './admin-google-mfa';
+import type { OwnerPasskeyGoogleAccess } from './admin-owner-passkey-routes';
 
 type AdminStore = Pick<IStorage, 'getAdminUserByGoogleId' | 'getAdminUserByEmail' | 'updateAdminUser'
   | 'getClientUserByEmail' | 'createClientUser' | 'linkClientUserToGoogle'>;
@@ -13,14 +14,17 @@ export function registerAdminGoogleRoutes(app: Express, deps: {
   baseUrl: (req: Request) => string | Promise<string>;
   audit: (email: string, action: string, resource: string, details: object) => Promise<void>;
   verify?: typeof verifyAdminGoogleMfa;
+  verifyIdentity?: typeof verifyAdminGoogleIdentity;
+  ownerPasskey?: OwnerPasskeyGoogleAccess;
   fetch?: typeof fetch;
 }) {
   const save = (req: Request) => new Promise<void>((resolve, reject) => req.session.save(e => e ? reject(e) : resolve()));
   const regenerate = (req: Request) => new Promise<void>((resolve, reject) => req.session.regenerate(e => e ? reject(e) : resolve()));
   const fetchProvider = deps.fetch ?? fetch;
-  app.get('/api/admin/auth/google', async (req, res) => {
+  async function start(req: Request, res: Response, ownerPasskey: boolean) {
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
     try {
+      if (ownerPasskey && !deps.ownerPasskey?.isAvailable(req)) return res.redirect('/admin/owner-passkey');
       const { clientId, clientSecret } = deps.config();
       if (!clientId || !clientSecret) return res.redirect('/admin/login?error=not_configured');
       const base = await deps.baseUrl(req);
@@ -34,25 +38,28 @@ export function registerAdminGoogleRoutes(app: Express, deps: {
       req.session.adminOAuthNonce = nonce;
       req.session.adminOAuthStartedAt = Date.now();
       req.session.adminOAuthVerifier = verifier;
+      if (ownerPasskey) req.session.adminOAuthOwnerPasskey = true;
       const params = new URLSearchParams({ client_id: clientId, redirect_uri: `${base}/api/admin/auth/google/callback`,
         response_type: 'code', scope: 'openid email profile', prompt: 'select_account', state, nonce,
         code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
-        claims: JSON.stringify({ id_token: { amr: { essential: true }, auth_time: { essential: true } } }),
       });
+      if (!ownerPasskey) params.set('claims', JSON.stringify({ id_token: { amr: { essential: true }, auth_time: { essential: true } } }));
       await save(req); // Do not send the browser away if cookies/session storage failed.
       return res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
     } catch {
-      await new Promise<void>(resolve => req.session.destroy(() => resolve()));
+      if (req.session) await new Promise<void>(resolve => req.session.destroy(() => resolve()));
       res.clearCookie('connect.sid');
       return res.redirect('/admin/login?error=session_failed');
     }
-  });
+  }
+  app.get('/api/admin/auth/google', (req, res) => start(req, res, false));
+  app.get('/api/admin/auth/google/owner-passkey', (req, res) => start(req, res, true));
 
   app.get('/api/admin/auth/google/callback', async (req, res) => {
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
     const deny = async (code: string) => {
       // A later portal/audit/save failure must never persist partial admin access.
-      await new Promise<void>(resolve => req.session.destroy(() => resolve()));
+      if (req.session) await new Promise<void>(resolve => req.session.destroy(() => resolve()));
       res.clearCookie('connect.sid');
       return res.redirect(`/admin/login?error=${code}`);
     };
@@ -62,14 +69,17 @@ export function registerAdminGoogleRoutes(app: Express, deps: {
       const nonce = req.session.adminOAuthNonce;
       const started = req.session.adminOAuthStartedAt;
       const verifier = req.session.adminOAuthVerifier;
+      const ownerPasskey = req.session.adminOAuthOwnerPasskey === true;
       delete req.session.adminOAuthState; delete req.session.adminOAuthNonce;
       delete req.session.adminOAuthStartedAt; delete req.session.adminOAuthVerifier;
+      delete req.session.adminOAuthOwnerPasskey;
       // Persist consumption before any provider request; code and PKCE are also one-use at Google.
       try { await save(req); } catch { return deny('session_failed'); }
       if (!validAdminOAuthState(state, expected) || !nonce || !verifier || !Number.isFinite(started)
           || started! > Date.now() || Date.now() - started! >= 10 * 60_000) return deny('state_mismatch');
       if (error) return deny('google_auth_failed');
       if (typeof code !== 'string' || !code || code.length > 4096) return deny('no_code');
+      if (ownerPasskey && !deps.ownerPasskey?.isAvailable(req)) return deny('not_authorized');
       const { clientId, clientSecret, owner } = deps.config();
       if (!clientId || !clientSecret) return deny('not_configured');
       const tokenRes = await fetchProvider('https://oauth2.googleapis.com/token', {
@@ -81,6 +91,11 @@ export function registerAdminGoogleRoutes(app: Express, deps: {
       });
       if (!tokenRes.ok) return deny('token_failed');
       const tokens = await tokenRes.json();
+      if (ownerPasskey) {
+        const identity = await (deps.verifyIdentity ?? verifyAdminGoogleIdentity)(tokens.id_token, clientId, nonce);
+        if (!await deps.ownerPasskey?.begin(req, identity)) return deny('not_authorized');
+        return res.redirect('/admin/owner-passkey');
+      }
       const identity = await (deps.verify ?? verifyAdminGoogleMfa)(tokens.id_token, clientId, nonce);
       if (!adminRoleFor(identity.email, 'admin', owner)) return deny('not_authorized');
       let admin = await deps.storage.getAdminUserByGoogleId(identity.id);
