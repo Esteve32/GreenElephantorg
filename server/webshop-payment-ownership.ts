@@ -11,7 +11,7 @@ type PaymentOwnership =
   | { status: "unowned" }
   | { status: "mismatch" }
   | { status: "unavailable" }
-  | { status: "owned"; kind: CheckoutKind };
+  | { status: "owned"; kind: CheckoutKind; product: string };
 
 export function createWebshopPaymentStore(database: PaymentDatabase) {
   async function find(paymentIntentId: string) {
@@ -52,12 +52,17 @@ export function createWebshopPaymentStore(database: PaymentDatabase) {
       if (!registered) return { status: "unowned" };
 
       const product = registered.kind === "coaching" ? intent.metadata?.packageId : intent.metadata?.product;
-      if (intent.status !== "succeeded" || intent.livemode !== eventLivemode ||
+      // Fulfilment uses the registered product. Reject conflicting routing hints before any order is created.
+      const packageMatches = intent.metadata?.packageId === undefined ||
+        intent.metadata.packageId === registered.product;
+      const productMatches = intent.metadata?.product === undefined ||
+        intent.metadata.product === registered.product;
+      if (!packageMatches || !productMatches || intent.status !== "succeeded" || intent.livemode !== eventLivemode ||
           intent.livemode !== registered.livemode || intent.amount_received !== registered.amount ||
           intent.currency !== registered.currency || product !== registered.product) {
         return { status: "mismatch" };
       }
-      return { status: "owned", kind: registered.kind };
+      return { status: "owned", kind: registered.kind, product: registered.product };
     },
   };
 }

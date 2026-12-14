@@ -204,10 +204,11 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
 
         
         // Extract metadata with fallback to receipt_email
-        const { packageId, packageName, customerName } = paymentIntent.metadata;
+        const { packageName, customerName } = paymentIntent.metadata;
+        const packageId = ownership.product;
         // Use metadata customerEmail first, then fall back to receipt_email
         const customerEmail = paymentIntent.metadata.customerEmail || paymentIntent.receipt_email || '';
-        const amount = (paymentIntent.amount / 100).toString(); // Convert cents to EUR
+        const amount = (paymentIntent.amount_received / 100).toString(); // Verified cents to EUR
         
         console.log('📧 Payment Intent customer email sources:');
         console.log('  - metadata.customerEmail:', paymentIntent.metadata.customerEmail || 'NOT SET');
@@ -230,7 +231,7 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
           const purchase = await storage.createPurchase({
             customerEmail: customerEmail,
             customerName: customerName || undefined,
-            packageId: packageId || 'unknown',
+            packageId,
             packageName: packageName,
             amount: amount,
             stripePaymentIntentId: paymentIntent.id,
@@ -253,7 +254,7 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
             customerEmail,
             customerName: customerName || null,
             packageName,
-            packageId: packageId || 'unknown',
+            packageId,
             amount,
             paymentIntentId: paymentIntent.id,
             purchaseId: purchase.id,
@@ -265,7 +266,7 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
             console.log('👉 Include Calendly link: https://calendly.com/greenelephant/satellite-scan-session');
           }
 
-          if (paymentIntent.metadata.product === 'portal_subscription' && paymentIntent.metadata.couponCode) {
+          if (ownership.kind === 'portal_subscription' && paymentIntent.metadata.couponCode) {
             try {
               const coupon = await storage.getCouponByCode(paymentIntent.metadata.couponCode);
               if (coupon) {

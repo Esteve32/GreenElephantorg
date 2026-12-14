@@ -45,7 +45,7 @@ test("matching registrations are recognised for every webshop checkout kind", as
   }>;
   for (const { id, kind, product, metadata } of cases) {
     await store.register({ id, amount: 9995, currency: "eur", livemode: true }, kind, product);
-    assert.deepEqual(await store.check(paid(id, metadata), true), { status: "owned", kind });
+    assert.deepEqual(await store.check(paid(id, metadata), true), { status: "owned", kind, product });
   }
 });
 
@@ -73,7 +73,7 @@ test("exact duplicate registration is safe and conflicting details cannot overwr
   await assert.rejects(store.register({ ...intent, currency: "usd" }, "satellitescan", "satellitescan"),
     /does not match the existing payment/);
   const known = paid(intent.id, { product: "satellitescan" }, { livemode: false });
-  assert.deepEqual(await store.check(known, false), { status: "owned", kind: "satellitescan" });
+  assert.deepEqual(await store.check(known, false), { status: "owned", kind: "satellitescan", product: "satellitescan" });
 });
 
 test("database failure is distinct from an unowned payment", async () => {
@@ -83,4 +83,21 @@ test("database failure is distinct from an unowned payment", async () => {
   assert.deepEqual(await unavailable.check(intent, true), { status: "unavailable" });
   await assert.rejects(unavailable.register({ id: intent.id, amount: 9995, currency: "eur", livemode: true },
     "satellitescan", "satellitescan"), { message: "Checkout registration unavailable" });
+});
+
+test("conflicting package fields cannot select a different welcome email or coupon path", async () => {
+  const intent = { amount: 9995, currency: "eur", livemode: true };
+  const id = "synthetic-portal-package";
+  await store.register({ ...intent, id }, "portal_subscription", "portal_subscription");
+  const portal = { product: "portal_subscription", packageId: "portal_subscription" };
+  assert.deepEqual(await store.check(paid(id, { ...portal, packageId: "interview-mastery" }), true),
+    { status: "mismatch" });
+  assert.deepEqual(await store.check(paid(id, { ...portal, packageId: "" }), true),
+    { status: "mismatch" });
+  assert.deepEqual(await store.check(paid(id, portal), true),
+    { status: "owned", kind: "portal_subscription", product: "portal_subscription" });
+  const coachId = "synthetic-coaching-package";
+  await store.register({ ...intent, id: coachId }, "coaching", "interview-mastery");
+  assert.deepEqual(await store.check(paid(coachId, { ...portal, packageId: "interview-mastery" }), true),
+    { status: "mismatch" });
 });
