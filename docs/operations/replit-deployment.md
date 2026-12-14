@@ -139,6 +139,38 @@ echo "BUILD VERIFIED: complete the release gates in docs/operations/replit-deplo
 REPLIT_RELEASE
 ```
 
+## Stripe payment ownership cutover
+
+The ownership check records new webshop PaymentIntent IDs before the browser
+receives a client secret. The signed webhook fulfils only matching registrations.
+An unrelated payment is acknowledged without creating an order. The Replit
+destination uses `payment_intent.succeeded` and `/api/webhooks/stripe`.
+
+1. Review and merge the candidate through the supported release flow. Verify the
+   production `webshop_payment_intents` table and the app role's SELECT and INSERT
+   grants. Apply `20261212_webshop_payment_intents.sql` only if the table is missing
+   and the migration is separately authorised. Leave database copying disabled.
+2. Before publishing, check for pending and uncaptured webshop payments and for
+   payments that succeeded during the pause. Compare them with existing orders
+   and fulfilment. Carry forward only exact intent IDs whose webshop origin is
+   supported by checkout evidence. An absent registration receives HTTP 200,
+   so Stripe will treat that delivery as complete. Obtain separate approval
+   for any needed data repair or replay. Resolve payments of uncertain origin
+   manually before attempting fulfilment.
+3. Keep the Replit destination paused during the guarded release. Verify the
+   serving revision and ownership-table access. Configure the selected
+   destination's signing secret privately in the deployment. The general
+   handler verifies one `STRIPE_WEBHOOK_SECRET`, so changing it affects any
+   other destination pointing to the same route.
+4. Obtain approval before re-enabling the Replit destination. Continue
+   reconciling webshop purchases paid during the pause through the first
+   expected live delivery and its matching order. Check that the signed event
+   succeeds, creates one order and triggers the expected fulfilment. Follow the
+   approved recovery process for any order or fulfilment gaps.
+5. Before rolling back to code without the ownership check, pause the Replit
+   destination and review any other destination that routes payment events to
+   the same code. Retain the additive registration table.
+
 ## Replit commands
 
 - Runtime: Node.js `24.x` (`nodejs-24` in `.replit`)
