@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SEO } from '@/components/SEO';
-import { remainingPrivacyMs, type PrivacyWithdrawalPage } from '@shared/privacy-admin';
+import { remainingPrivacyMs, tabAfterPrivacyRefresh, type PrivacyWithdrawalPage } from '@shared/privacy-admin';
 
 type State = { kind: 'loading' } | { kind: 'error'; code: string } | { kind: 'ready'; page: PrivacyWithdrawalPage & { deadline: number } };
 const tabs = [
@@ -53,6 +53,7 @@ export default function RoPAAdmin() {
         if (!Number.isFinite(remaining) || remaining <= 0) {
           setState({ kind: 'error', code: 'google_sign_in_required' }); return;
         }
+        setTab(selected => tabAfterPrivacyRefresh(selected, body));
         setState({ kind: 'ready', page: { ...body, deadline: receivedAt + remaining } });
         expiry = setTimeout(() => setState({ kind: 'error', code: 'google_sign_in_required' }), remaining);
       } catch {

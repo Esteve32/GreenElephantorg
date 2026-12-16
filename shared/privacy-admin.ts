@@ -8,6 +8,10 @@ export interface PrivacyWithdrawalPage {
   accessRemainingMs?: number;
 }
 
+export function tabAfterPrivacyRefresh(selected: string, page: Pick<PrivacyWithdrawalPage, 'ownerPilot'>): string {
+  return selected === 'pilot' && !page.ownerPilot ? 'overview' : selected;
+}
+
 // Use the shorter of the wall-clock deadline and the server's remaining
 // session time. Subtract the entire round trip to avoid extending the session.
 export function remainingPrivacyMs(

@@ -5,7 +5,18 @@ import type { SessionData } from 'express-session';
 import express from 'express';
 import { checkPrivacyAccess, PRIVACY_SESSION_MS, validAdminOAuthState, verifiedAdminGoogleUser, type PrivacyAdminIdentity } from './privacy-admin-access';
 import { registerPrivacyAdminRoutes } from './privacy-admin-routes';
-import { remainingPrivacyMs } from '@shared/privacy-admin';
+import { remainingPrivacyMs, tabAfterPrivacyRefresh } from '@shared/privacy-admin';
+
+test('closing the selected rehearsal returns RoPA to Overview and reopening it preserves the selection', () => {
+  const enabled = { ownerPilot: true } as const;
+  const disabled = {};
+  const rehearsal = tabAfterPrivacyRefresh('pilot', enabled);
+  assert.equal(rehearsal, 'pilot');
+  const closed = tabAfterPrivacyRefresh(rehearsal, disabled);
+  assert.equal(closed, 'overview');
+  assert.equal(tabAfterPrivacyRefresh(closed, enabled), 'overview');
+  assert.equal(tabAfterPrivacyRefresh('consent', disabled), 'consent');
+});
 
 const actor: PrivacyAdminIdentity = { id: 'fixture-admin', email: 'privacy@greenelephant.org', googleId: '123456789', role: 'admin', isActive: 'true' };
 const config = JSON.stringify({ [actor.id]: actor.googleId });
