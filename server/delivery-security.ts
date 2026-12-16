@@ -31,6 +31,10 @@ export function verifiedEmailToken(contactId: string, secret: string): string {
   if (!secret || secret.length < 32) throw new Error('email_unsubscribe_not_configured');
   return createHmac('sha256', secret).update('unsubscribe:'+contactId).digest('hex');
 }
+export function signedUnsubscribePath(contactId: string, secret: string): string {
+  const token = verifiedEmailToken(contactId,secret);
+  return '/api/email/unsubscribe?contact=' + encodeURIComponent(contactId) + '&token=' + token;
+}
 export function verifyEmailToken(contactId: unknown, token: unknown, secret: string): contactId is string {
   if (typeof contactId !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(contactId) || typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return false;
   try { const expected=Buffer.from(verifiedEmailToken(contactId,secret));const actual=Buffer.from(token);return timingSafeEqual(expected,actual); } catch { return false; }

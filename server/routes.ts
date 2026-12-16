@@ -2,7 +2,9 @@ import { privacyMode } from './privacy-mode';
 import { readOwnerHistory } from './privacy-owner-history';
 import { createTypeformRuntime } from './typeform-runtime';
 import { withConfirmedMarketingPermission } from './privacy-permission';
-import { privacyStore,privacyOperations,privacyEnabled } from './privacy-runtime';
+import { privacyStore,privacyOperations,privacyEnabled,pilotInbox,pilotMailEnabled,pilotMailReady,sendPilotMail } from './privacy-runtime';
+import { registerPilotOwnerRoutes } from './privacy-pilot-owner-routes';
+import { hasVerifiedAdminMfa, isFreshOwnerPasskeySession } from './admin-mfa-session';
 import { registerPrivacyWorkflowRoutes,registerPublicConsentRoutes } from './privacy-workflow-routes';
 import { qrRedirectHandler } from './qr-redirect';
 import { printedQrUrl, safeQrTarget } from '../shared/qr-campaign';
@@ -85,10 +87,14 @@ if (STRIPE_KEY) {
 export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoogleAccess): Promise<Server> {
   // Register before the legacy body-copying audit helper. Every RoPA read/write
   // has a minimal durable audit inside its own database transaction.
-  registerPrivacyAdminRoutes(app, {
+  const pilotOwner = {
     bindings: () => process.env.PRIVACY_ADMIN_GOOGLE_BINDINGS,
     owner: () => process.env.ADMIN_OWNER_EMAIL,
-    findAdmin: id => storage.getAdminUserById(id),
+    findAdmin: (id:string) => storage.getAdminUserById(id),
+  };
+  registerPrivacyAdminRoutes(app, {
+    ...pilotOwner,
+    pilotEnabled: () => Boolean(pilotInbox()),
     readAudited: readPrivacyWithdrawalsAudited,
     history: {
       enabled: () => privacyMode(process.env) === 'owner_history',
@@ -104,7 +110,8 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
   });
   // New positive, notice-versioned requests stay pending until fresh confirmation.
   // The legacy blanket grant and misleading immediate welcome response are retired.
-  registerPublicConsentRoutes(app,{store:privacyStore,enabled:privacyEnabled,siteUrl:()=>publicSiteOrigin(process.env.PUBLIC_SITE_URL)});
+  registerPublicConsentRoutes(app,{store:privacyStore,enabled:privacyEnabled,unsubscribeSecret:()=>process.env.EMAIL_UNSUBSCRIBE_SECRET,siteUrl:()=>publicSiteOrigin(process.env.PUBLIC_SITE_URL),pilot:{...pilotOwner,inbox:pilotInbox}});
+  registerPilotOwnerRoutes(app,{...pilotOwner,inbox:pilotInbox,mailEnabled:pilotMailEnabled,mailReady:pilotMailReady,store:privacyStore,operations:privacyOperations,send:sendPilotMail});
   registerPrivacyWorkflowRoutes(app,{store:privacyStore,operations:privacyOperations,enabled:privacyEnabled,owner:()=>process.env.ADMIN_OWNER_EMAIL,
     bindings:()=>process.env.PRIVACY_ADMIN_GOOGLE_BINDINGS,siteUrl:()=>publicSiteOrigin(process.env.PUBLIC_SITE_URL),findAdmin:id=>storage.getAdminUserById(id)});
 
@@ -733,6 +740,8 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
   registerEmailPreferenceRoutes(app, {
     secret: () => process.env.EMAIL_UNSUBSCRIBE_SECRET || '',
     withdraw: suppressMarketing,
+    choicePageEnabled: privacyEnabled,
+    ownerPilotPageEnabled: req => Boolean(pilotInbox()) && hasVerifiedAdminMfa(req.session) && isFreshOwnerPasskeySession(req.session),
   });
 
   app.post("/api/scan-interest", async (req, res) => {

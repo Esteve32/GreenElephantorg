@@ -8,7 +8,7 @@ project_index: docs/project-index.json
 
 # Green Elephant — Product Requirements
 
-One PRD, two product sections plus shared-system requirements. Version: **2.27.8**.
+One PRD, two product sections plus shared-system requirements. Version: **2.27.9**.
 Owner: Estève Pannetier. Reconciled: 2026-10-05. Workshop updated: 2026-10-07.
 
 The current governance decision is [DEC-GE-PRD-001](DECISION_LOG.md#dec-ge-prd-001).
@@ -189,7 +189,7 @@ seat allocation or those inclusions already exist at the advertised price.
 | ID | Status | Candidate / acceptance question |
 | --- | --- | --- |
 | AI-LIT-REQ-076 | Requested audit and workshop; source review prepared | Maintain a complete sender/trigger/purpose/language/recipient inventory, reconcile remaining specs and review live templates separately. Record choices in this PRD/log before code; use local mockups → checked GitHub PR → human-authorized exact-SHA Replit sync → human Republish. |
-| AI-LIT-REQ-077 | Proposed; choice pending | Separate required service messages from optional learning/offers. Define subscription purpose, exact copy/version, time/source, withdrawal and suppression; purchase/result delivery must work without newsletter permission. Existing-contact migration, country-specific exceptions and re-subscription need review. |
+| AI-LIT-REQ-077 | Newsletter purpose approved in [DEC-AIL-107](DECISION_LOG.md#dec-ail-107); remaining choices pending | Separate required service messages from optional learning/offers. Define subscription purpose, exact copy/version, time/source, withdrawal and suppression; purchase/result delivery must work without newsletter permission. Existing-contact migration, country-specific exceptions and re-subscription need review. |
 | AI-LIT-REQ-078 | Requested workshop outcome; mechanics/price unapproved | Specify one Scan entitlement per relevant workshop participant with separate buyer/organiser/participant/coach roles, individual notice/preferences and controlled report access. Decide sale/seat/invitation/cancellation model before data/schema/code changes. |
 | AI-LIT-REQ-079 | Proposed | Define email events and durable per-recipient delivery state; verify signed Resend delivery/bounce/complaint/suppression events, safe retries and staff reconciliation. Provider acceptance, recipient-server delivery and inbox/access checks are distinct. Respect both application preferences and provider suppression. |
 | AI-LIT-REQ-080 | Proposed | Audit and revise every retained customer template in EN/FR for AI-literacy positioning, current offer facts, non-diagnostic wording, accessible HTML/plain text, clear sender/reply routing and correct unsubscribe where promotional. Preserve parked services until separately chosen. |
@@ -999,6 +999,8 @@ need their own reviewed operational scope. No push, migration or publication.
 
 <a id="ai-lit-full-privacy-system-20261008"></a>
 ### Full privacy system — successive local batches, 8 October 2026
+
+**16 December 2026 · S06.4.** For AI-LIT-REQ-089/106, one optional email checkbox covers learning tips and workshop invitations, including paid training. The owner has approved preparation of a rehearsal for one inbox. Keep the existing passkey access to RoPA available throughout the rehearsal and record the dated choices there. Campaign sending remains on hold. [Scope decision](DECISION_LOG.md#dec-ail-107)
 
 **Authority:** Estève selects option B: “Entire privacy system as well: activity
 register, individual consent history, privacy cases, Typeform/mailbox intake and

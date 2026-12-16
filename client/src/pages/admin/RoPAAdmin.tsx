@@ -1,4 +1,5 @@
 import OwnerConsentHistory from '@/components/admin/OwnerConsentHistory';
+import OwnerSubscriptionPilot from '@/components/admin/OwnerSubscriptionPilot';
 import PrivacyWorkflows from '@/components/admin/PrivacyWorkflows';
 import RopaRegister from '@/components/admin/RopaRegister';
 import { AdminTroubleshooting } from '@/components/admin/AdminTroubleshooting';
@@ -85,7 +86,10 @@ export default function RoPAAdmin() {
       {page && <Tabs value={tab} onValueChange={setTab} className="space-y-6">
         <TabsList className="flex h-auto flex-wrap justify-start gap-1 bg-white/5 p-1">
           {tabs.map(([value, label, Icon]) => <TabsTrigger key={value} value={value} className="gap-2 data-[state=active]:bg-[#009999] data-[state=active]:text-white"><Icon className="w-4 h-4" />{label}</TabsTrigger>)}
+          {page.ownerPilot && <TabsTrigger value="pilot">One-inbox test</TabsTrigger>}
         </TabsList>
+        {page.ownerPilot && <TabsContent value="pilot"><OwnerSubscriptionPilot accessExpiresAt={page.accessExpiresAt}
+          deadline={page.deadline} onHistory={() => setTab('consent')} /></TabsContent>}
         <TabsContent value="overview" className="space-y-5">
           <RopaRegister />
           <Card className={surface}><CardHeader><CardTitle>Start with consent evidence</CardTitle></CardHeader><CardContent className="space-y-4">

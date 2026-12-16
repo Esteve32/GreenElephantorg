@@ -6,10 +6,10 @@ requirements: docs/PRD.md
 project_index: docs/project-index.json
 ---
 
-# Green Elephant — Project Decision Log v11.28.9
+# Green Elephant — Project Decision Log v11.28.10
 
-**Document Version:** `11.28.9`
-**Last Updated:** `2026-12-11T21:42:41+02:00`
+**Document Version:** `11.28.10`
+**Last Updated:** `2026-12-16T18:02:51+02:00`
 
 One decision log serves both projects. Project-qualified IDs prevent a MyFive
 decision from being mistaken for an AI literacy decision. Legacy `DEC-xxx` IDs
@@ -35,6 +35,7 @@ A recording command does not grant approval. Do not change historical rows.
 | Version | Recorded at | Approved by | Change summary |
 | :--- | :--- | :--- | :--- |
 <!-- PROJECT_DECISION_LEDGER_ROWS -->
+| 11.28.10 | 2026-12-16T18:02:51+02:00 | Estève Pannetier | DEC-AIL-107: One optional marketing choice and one-inbox rehearsal preparation |
 | 11.28.9 | 2026-12-11T21:42:41+02:00 | Estève Pannetier — S06.2, 11 December 2026, local build and test | AI-LIT DEC-AIL-106: approve and prepare owner Google sign-in with a website passkey |
 | 11.28.8 | 2026-10-15T18:56:03+03:00 | Estève Pannetier — explicit publish-to-main and Replit-handover request, 15 October 2026 | AI-LIT DEC-AIL-104: owner authorises checked source PR publication and main merges before exact-commit Replit handover; live gates retained |
 | 11.28.7 | 2026-10-15T18:31:39+03:00 | Esteve Pannetier — explicit A and service-email safeguards request, 15 October 2026; local implementation only | AI-LIT: prepare disabled purchased-service approval, permanent send claims and Resend delivery controls; reserve database and release validation to Replit |
@@ -2570,6 +2571,13 @@ decision here when Estève selects one; do not silently change its status.
 - **Decision.** Under AI-LIT-REQ-101/102/104, accept signed Google identity followed by a Green Elephant website passkey for the existing active named owner only. Require a separately supervised setup code, fresh single-use challenges and a verified device user for both setup and sign-in. Keep the existing named privacy binding and the Google-only evidence rule in DEC-AIL-086/088 for the ordinary sign-in route.
 - **Local candidate.** The site checks the registered passkey before granting a fresh session and checks that passkey is still active on each request. A feature switch defaults off. The candidate starts from the released tree `9ce20f5cfed1a899b4b80a052f1e20ed76bec699`. Local checks use synthetic accounts and a disposable credential. S06.2 remains open until Estève can open the live privacy view.
 - **Cross-check.** GreenElephantOS main PRD and decision log confirm GEOS-REQ-001/002/005 and DEC-GEOS-001/003. This is website access only, with no change to shared contracts or an OS data flow.
+
+<a id="dec-ail-107"></a>
+### DEC-AIL-107 — Use one optional choice for learning tips and workshop invitations
+
+- **Approved decision.** On 16 December 2026, Estève chose one checkbox for learning tips and invitations to workshops, including paid training. This applies to AI-LIT-REQ-089/106 in S06.4. The paid service itself has a separate purpose.
+- **Authorised work.** Prepare the consent, withdrawal and fresh opt-in rehearsal for one approved inbox while preserving the owner's existing website passkey and RoPA access under DEC-AIL-106. Approval covers the combined purpose and rehearsal preparation. Production activation, real mail and newsletter release remain open.
+- **Evidence.** Website base `927c2c6cca194c44d84abc1130c097aabc170c19`. The GreenElephantOS PRD and decision log at `83391d8520a6bfb2e010590686d6e32797490b62` retain the separate website/OS boundary. This website choice does not modify the OS schema or data flows. No prior decision is superseded.
 
 ## MY5 pause and historical decisions
 

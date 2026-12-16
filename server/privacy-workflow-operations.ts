@@ -1,28 +1,55 @@
+import { noticeInput } from '@shared/privacy-workflows';
+import { normalizeEmail } from './delivery-security';
 import { randomUUID } from 'node:crypto';
 import { and,eq,sql } from 'drizzle-orm';
 import type { db } from './db';
 import { privacyWorkflowRecords as records,privacyWorkflowEvents as events,contacts,adminUsers,auditLogs } from '@shared/schema';
 import type { PrivacyAdminIdentity } from './privacy-admin-access';
-import { PrivacyWorkflowError,privacyHash,confirmationToken } from './privacy-workflow-store';
+import { PrivacyWorkflowError,privacyHash,confirmationToken,consentSuppression,pilotMailbox,noticePointer } from './privacy-workflow-store';
 import { escapeEmailHtml } from './scan-results-email';
 export interface PrivacyMailConfiguration {from:string;replyTo:string;aliases:string[];traceCc:string[];origin:string;confirmationKey:Buffer;weeklyRecipients?:Record<string,string|undefined>;}
 export interface PrivacyEnvelope {from:string;replyTo:string;to:string[];cc:string[];subject:string;text:string;html:string;}
-export function privacyEnvelope(kind:'privacy_attention'|'confirmation'|'weekly_digest',config:PrivacyMailConfiguration,details?:{email?:string;challengeId?:string;counts?:Record<string,number>}):PrivacyEnvelope {
- if(!config.from||/[\r\n]/.test(config.from)||!config.replyTo||!config.traceCc.map(x=>x.toLowerCase()).includes('email@estevepannetier.com')||[...config.aliases,...config.traceCc,config.replyTo].some(s=>!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)))throw new PrivacyWorkflowError('unavailable');
+const confirmationNotice = noticeInput.pick({purpose:true,noticeVersion:true,english:true,french:true}).strip();
+function privateConfirmationUrl(challenge:string,config:PrivacyMailConfiguration):string {
+ const url=new URL('/api/email/confirm-subscription',config.origin);
+ url.searchParams.set('challenge',challenge);
+ url.searchParams.set('token',confirmationToken(challenge,config.confirmationKey));
+ return url.href;
+}
+export function privacyEnvelope(kind:'privacy_attention'|'confirmation'|'weekly_digest'|'confirmation_receipt',config:PrivacyMailConfiguration,details?:{email?:string;challengeId?:string;notice?:unknown;counts?:Record<string,number>;receiptId?:string;accepted?:boolean},inbox?:string):PrivacyEnvelope {
+ if(inbox!==undefined && (kind!=='confirmation' && kind!=='confirmation_receipt' ||
+    kind==='confirmation' && normalizeEmail(details?.email)!==normalizeEmail(inbox)))throw new PrivacyWorkflowError('invalid');
+ if(!config.from||/[\r\n]/.test(config.from)||!config.replyTo||(inbox===undefined && !config.traceCc.map(x=>x.toLowerCase()).includes('email@estevepannetier.com'))||[...config.aliases,...config.traceCc,config.replyTo].some(s=>!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)))throw new PrivacyWorkflowError('unavailable');
  const origin=new URL(config.origin);if(origin.protocol!=='https:'&&!(origin.protocol==='http:'&&origin.hostname==='127.0.0.1'))throw new PrivacyWorkflowError('unavailable');
  let to:string[],subject:string,text:string;
+ let confirmationUrl:string|undefined;
  if(kind==='confirmation'){
   if(!details?.email||!details.challengeId)throw new PrivacyWorkflowError('invalid');
-  const url=new URL('/api/email/confirm-subscription',origin);url.searchParams.set('challenge',details.challengeId);url.searchParams.set('token',confirmationToken(details.challengeId,config.confirmationKey));
+  const notice=confirmationNotice.parse(details.notice);
+  confirmationUrl=privateConfirmationUrl(details.challengeId,config);
   to=[details.email];subject='Confirm Green Elephant updates / Confirmer les actualités';
-  text='You asked for optional Green Elephant updates. Confirm only if this was your choice. This does not change your purchased service. / Vous avez demandé les actualités facultatives. Confirmez uniquement si c’est votre choix. Votre achat reste inchangé.\n\n'+url.href+'\n\nIf you did not ask, ignore this message. / Si vous n’avez rien demandé, ignorez ce message.';
+  text='You asked for optional Green Elephant updates. Confirm only if this was your choice. This does not change your purchased service. / Vous avez demandé les actualités facultatives. Confirmez uniquement si c’est votre choix. Votre achat reste inchangé.\n\nNotice · '+notice.noticeVersion+'\n'+notice.english+'\n\n'+notice.french+'\n\n'+confirmationUrl+'\n\nIf you did not ask, ignore this message. / Si vous n’avez rien demandé, ignorez ce message.';
+ }else if(kind==='confirmation_receipt'){
+  if(!details?.receiptId||!/^[a-f0-9-]{36}$/i.test(details.receiptId)||typeof details.accepted!=='boolean')throw new PrivacyWorkflowError('invalid');
+  to=[inbox === undefined ? 'email@estevepannetier.com' : normalizeEmail(inbox)];
+  subject='Green Elephant subscription request receipt';
+  const outcome=details.accepted?'The mail service accepted the confirmation message.':'We could not confirm whether the mail service accepted the message. Check the record before retrying.';
+  text=outcome+' This receipt does not prove delivery or consent.\n\nPrivate record reference · '+details.receiptId;
  }else{
   if(kind==='privacy_attention'&&(config.aliases.length!==2||new Set(config.aliases).size!==2))throw new PrivacyWorkflowError('unavailable');
   to=config.aliases;subject=kind==='privacy_attention'?'Privacy work needs review / Demande de confidentialité à examiner':'Weekly admin summary / Résumé administratif hebdomadaire';
   text=kind==='privacy_attention'?'A privacy matter needs your review. Sign in with your approved privacy account. This message contains no case details. / Une demande nécessite votre examen. Connectez-vous avec votre compte autorisé. Aucun détail privé ne figure dans ce message.':'Outstanding work / Travail en attente:\n'+Object.entries(details?.counts??{}).sort().map(([k,v])=>k+': '+v).join('\n');
   text+='\n\n'+new URL('/admin/ropa',origin).href;
  }
- return{from:config.from,replyTo:config.replyTo,to,cc:config.traceCc,subject,text,html:'<div lang="en" style="font-family:Arial,sans-serif;line-height:1.7;background:#0a0a0a;color:#eeeeee;padding:24px"><h1>'+escapeEmailHtml(subject)+'</h1><p style="white-space:pre-wrap">'+escapeEmailHtml(text)+'</p></div>'};
+ if(inbox!==undefined) {
+  subject=(kind==='confirmation'?'Subscription test / Test d’inscription':'Test receipt / Reçu du test');
+  text='One-inbox rehearsal. This test does not add you to any newsletter campaign. / Test avec une seule adresse. Ce test ne vous ajoute à aucune campagne de lettre d’information.\n\n'+text;
+ }
+ const body=confirmationUrl
+  ? escapeEmailHtml(text).replace(escapeEmailHtml(confirmationUrl),'<a href="'+escapeEmailHtml(confirmationUrl)+'">Review my choice / Vérifier mon choix</a>')
+  : escapeEmailHtml(text);
+ return{from:config.from,replyTo:config.replyTo,to,cc:kind==='confirmation'||kind==='confirmation_receipt'?[]:config.traceCc,subject,text,
+  html:'<div lang="en" style="font-family:Arial,sans-serif;line-height:1.7;background:#0a0a0a;color:#eeeeee;padding:24px"><h1>'+escapeEmailHtml(subject)+'</h1><p style="white-space:pre-wrap">'+body+'</p></div>'};
 }
 /** Most recent weekly wall-clock occurrence; one key across restarts and DST. */
 export function weeklyOccurrence(now:Date,config:{timeZone:string;weekday:number;hour:number;minute:number}):string {
@@ -37,26 +64,87 @@ export function createPrivacyOperations(database:Database,options:{ownerEmail():
  type Tx=Parameters<Parameters<Database['transaction']>[0]>[0];
  async function auth(tx:Tx,a:PrivacyAdminIdentity,owner=false){const [u]=await tx.select().from(adminUsers).where(eq(adminUsers.id,a.id)).for('share');if(!u||u.email!==a.email||u.googleId!==a.googleId||u.isActive!=='true'||u.role!==a.role||!['admin','super_admin'].includes(u.role)||(owner&&u.email.toLowerCase()!==options.ownerEmail()?.toLowerCase()))throw new PrivacyWorkflowError('access_required');}
  async function event(tx:Tx,r:typeof records.$inferSelect,action:string,data:Record<string,unknown>,actorId:string,evidence:Record<string,unknown>={}){const version=r.version+1;await tx.update(records).set({data,version,updatedAt:now()}).where(eq(records.id,r.id));await tx.insert(events).values({recordId:r.id,version,action,actorId,mutationId:randomUUID(),requestDigest:privacyHash({id:r.id,version,action}),evidence});}
- async function envelope(tx:Tx,r:typeof records.$inferSelect,config:PrivacyMailConfiguration){
+ type Job = typeof records.$inferSelect;
+ async function latestPilotJobs(tx:Tx,inbox:string):Promise<Job[]> {
+  const email=normalizeEmail(inbox),pilot=pilotMailbox(email);
+  const matches=await tx.select({id:contacts.id}).from(contacts)
+   .where(sql`lower(btrim(${contacts.email})) = ${email}`).limit(2).for('share');
+  if(matches.length>1)throw new PrivacyWorkflowError('conflict');
+  if(matches.length===0)return [];
+  const [state]=await tx.select().from(records).where(and(eq(records.kind,'consent'),eq(records.subjectId,matches[0].id)));
+  if(!state || state.data.pilotMailbox!==pilot || typeof state.data.pilotRequestId!=='string')return [];
+  const [message]=await tx.select().from(records).where(and(eq(records.kind,'attention'),eq(records.scopeKey,'confirm:'+state.data.pilotRequestId)));
+  if(!message || message.data.kind!=='confirmation' || message.data.pilotMailbox!==pilot ||
+     message.data.consentId!==state.id || message.data.subjectId!==matches[0].id) return [];
+  const [receipt]=await tx.select().from(records).where(and(eq(records.kind,'attention'),eq(records.scopeKey,'confirmation-receipt:'+message.id)));
+  return receipt?.data.kind==='confirmation_receipt' && receipt.data.originalJobId===message.id && receipt.data.pilotMailbox===pilot
+   ? [message,receipt] : [message];
+ }
+ async function requireScope(tx:Tx,r:Job,inbox?:string) {
+  if((r.data.pilotMailbox??null)!==pilotMailbox(inbox))throw new PrivacyWorkflowError('access_required');
+  if(inbox!==undefined && !(await latestPilotJobs(tx,inbox)).some(job=>job.id===r.id))
+   throw new PrivacyWorkflowError('access_required');
+ }
+ async function envelope(tx:Tx,r:Job,config:PrivacyMailConfiguration,inbox?:string){
   if(r.kind!=='attention')throw new PrivacyWorkflowError('invalid');
   if(r.data.kind==='confirmation'){
    const [state]=await tx.select().from(records).where(eq(records.id,String(r.data.consentId)));
    const [contact]=state?.subjectId?await tx.select().from(contacts).where(eq(contacts.id,state.subjectId)):[];
-   if(!contact||state.data.state!=='pending'||state.data.challengeId!==r.data.challengeId||Number(state.data.expiresAtMs)<=now().getTime())throw new PrivacyWorkflowError('conflict');
-   return privacyEnvelope('confirmation',config,{email:contact.email,challengeId:String(r.data.challengeId)});
+   if (!contact || !state.data.requestedNoticeId || state.data.requestedNoticeId !== r.data.noticeId ||
+       state.data.challengeId !== r.data.challengeId || !(Number(state.data.expiresAtMs) > now().getTime()))
+    throw new PrivacyWorkflowError('conflict');
+   const email = normalizeEmail(contact.email);
+   const [active] = await tx.select().from(records)
+    .where(and(eq(records.kind,'configuration'),eq(records.scopeKey,noticePointer(pilotMailbox(inbox)))));
+   const matching = await tx.select({id:contacts.id}).from(contacts)
+    .where(sql`lower(btrim(${contacts.email})) = ${email}`).limit(2);
+   if (matching.length !== 1 || matching[0].id !== contact.id || state.data.challengeMailboxDigest !== privacyHash(email) || active?.data.noticeId !== r.data.noticeId ||
+       state.data.challengeSuppression !== await consentSuppression(tx,contact.id))
+    throw new PrivacyWorkflowError('conflict');
+   const [notice] = await tx.select().from(records)
+    .where(and(eq(records.id,String(r.data.noticeId)),eq(records.kind,'notice')));
+   if (notice?.data.published !== true || (notice.data.pilotMailbox??null)!==pilotMailbox(inbox)) throw new PrivacyWorkflowError('conflict');
+   return privacyEnvelope('confirmation',config,{email,challengeId:String(r.data.challengeId),notice:notice.data},inbox);
+  }
+  if(r.data.kind==='confirmation_receipt'){
+   return privacyEnvelope('confirmation_receipt',config,{receiptId:String(r.data.originalJobId),accepted:r.data.accepted===true},inbox);
   }
   if(r.data.kind==='weekly_digest'){const refs=r.data.recipientRefs as string[];const recipients=refs?.map(ref=>config.weeklyRecipients?.[ref]);if(!recipients?.length||recipients.some(x=>!x))throw new PrivacyWorkflowError('unavailable');return privacyEnvelope('weekly_digest',{...config,aliases:recipients as string[]},{counts:r.data.counts as Record<string,number>|undefined});}
   if(r.data.kind!=='privacy_attention')throw new PrivacyWorkflowError('invalid');
   return privacyEnvelope('privacy_attention',config);
  }
  return {
-  async preview(a:PrivacyAdminIdentity,id:string){const config=await options.mailConfiguration();return database.transaction(async tx=>{await auth(tx,a);const [r]=await tx.select().from(records).where(eq(records.id,id));if(!r)throw new PrivacyWorkflowError('not_found');const draft=await envelope(tx,r,config);await tx.insert(auditLogs).values({userEmail:a.email,actionType:'privacy_draft_preview',resource:'/admin/ropa',details:{actorId:a.id,returnedRows:1},ipAddress:null});return{recordId:id,version:r.version,envelope:draft,fingerprint:privacyHash(draft),approval:'not_approved',delivery:'not_attempted'};});},
-  async approve(a:PrivacyAdminIdentity,id:string,input:{expectedVersion:number;fingerprint:string;reviewRef:string}){const config=await options.mailConfiguration();return database.transaction(async tx=>{await auth(tx,a,true);const [r]=await tx.select().from(records).where(eq(records.id,id)).for('update');if(!r||r.kind!=='attention')throw new PrivacyWorkflowError('not_found');if(r.version!==input.expectedVersion||!['pending_approval','approved'].includes(String(r.data.state)))throw new PrivacyWorkflowError('conflict');const hash=privacyHash(await envelope(tx,r,config));if(hash!==input.fingerprint||input.reviewRef.trim().length<3)throw new PrivacyWorkflowError('conflict');await event(tx,r,'message_approved',{...r.data,state:'approved',approvedFingerprint:hash,approvedBy:a.id,approvedAt:now().toISOString(),reviewRef:input.reviewRef},a.id,{fingerprint:hash,reviewRef:input.reviewRef});return{approved:true};});},
-  async dispatch(id:string,send:(draft:PrivacyEnvelope,idempotencyKey:string)=>Promise<{providerId:string}>,enabled:boolean){
+  async pilotJobs(a:PrivacyAdminIdentity,inbox:string){
+   return database.transaction(async tx=>{
+    await auth(tx,a,true);
+    return (await latestPilotJobs(tx,inbox)).map(job=>({id:job.id,kind:job.data.kind as 'confirmation'|'confirmation_receipt',state:String(job.data.state)}));
+   });
+  },
+  async preview(a:PrivacyAdminIdentity,id:string,inbox?:string){const config=await options.mailConfiguration();return database.transaction(async tx=>{await auth(tx,a,inbox!==undefined);const [r]=await tx.select().from(records).where(eq(records.id,id));if(!r)throw new PrivacyWorkflowError('not_found');await requireScope(tx,r,inbox);const draft=await envelope(tx,r,config,inbox);await tx.insert(auditLogs).values({userEmail:a.email,actionType:'privacy_draft_preview',resource:'/admin/ropa',details:{actorId:a.id,returnedRows:1},ipAddress:null});// The approval still binds the exact private message. Its actionable link never reaches the operator.
+   const subscriberOnly=r.data.kind==='confirmation';
+   let shown=draft;
+   if(subscriberOnly){
+    const link=privateConfirmationUrl(String(r.data.challengeId),config);
+    if(!draft.text.includes(link))throw new PrivacyWorkflowError('unavailable');
+    const text=draft.text.replaceAll(link,'[Private link for the subscriber only / Lien privé réservé à la personne inscrite]');
+    shown={...draft,text,html:'<p>'+escapeEmailHtml(text)+'</p>'};
+   }
+   return{recordId:id,version:r.version,envelope:shown,subscriberOnly,fingerprint:privacyHash(draft),approval:'not_approved',delivery:'not_attempted'};});},
+  async approve(a:PrivacyAdminIdentity,id:string,input:{expectedVersion:number;fingerprint:string;reviewRef:string},inbox?:string){const config=await options.mailConfiguration();return database.transaction(async tx=>{await auth(tx,a,true);const [r]=await tx.select().from(records).where(eq(records.id,id)).for('update');if(!r||r.kind!=='attention')throw new PrivacyWorkflowError('not_found');if(r.version!==input.expectedVersion||!['pending_approval','approved'].includes(String(r.data.state)))throw new PrivacyWorkflowError('conflict');await requireScope(tx,r,inbox);const hash=privacyHash(await envelope(tx,r,config,inbox));if(hash!==input.fingerprint||input.reviewRef.trim().length<3)throw new PrivacyWorkflowError('conflict');await event(tx,r,'message_approved',{...r.data,state:'approved',approvedFingerprint:hash,approvedBy:a.id,approvedAt:now().toISOString(),reviewRef:input.reviewRef},a.id,{fingerprint:hash,reviewRef:input.reviewRef});return{approved:true};});},
+  async dispatch(id:string,send:(draft:PrivacyEnvelope,idempotencyKey:string)=>Promise<{providerId:string}>,enabled:boolean,inbox?:string){
    if(!enabled)return{state:'disabled'};const config=await options.mailConfiguration();
    const claim=await database.transaction(async tx=>{const [r]=await tx.select().from(records).where(eq(records.id,id)).for('update');if(!r||r.kind!=='attention')throw new PrivacyWorkflowError('not_found');
+    await requireScope(tx,r,inbox);
     if(['accepted','delivered','bounced','complained','unknown','submitting','cancelled'].includes(String(r.data.state)))return null;
-    const draft=await envelope(tx,r,config),fingerprint=privacyHash(draft);
+    let draft:PrivacyEnvelope;
+    try {
+     draft = await envelope(tx,r,config,inbox);
+    } catch (error) {
+     if (r.data.kind !== 'confirmation' || !(error instanceof PrivacyWorkflowError) || error.code !== 'conflict') throw error;
+     await event(tx,r,'confirmation_expired',{...r.data,state:'cancelled'},'system:privacy-worker');
+     return null;
+    }
+    const fingerprint=privacyHash(draft);
     const approved=r.data.state==='approved'&&r.data.approvedFingerprint===fingerprint;
     const [profile]=await tx.select().from(records).where(and(eq(records.kind,'configuration'),eq(records.scopeKey,'attention_approval')));
     const exactStatic=r.data.kind==='privacy_attention'&&profile?.data.fingerprint===fingerprint;
@@ -66,7 +154,14 @@ export function createPrivacyOperations(database:Database,options:{ownerEmail():
    });
    if(!claim)return{state:'held'};
    let providerId:string|null=null;try{const response=await send(claim.draft,'privacy:'+id);if(typeof response.providerId==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(response.providerId))providerId=response.providerId;}catch{/* Unknown acceptance must be reconciled; never blindly resubmit. */}
-   await database.transaction(async tx=>{const [r]=await tx.select().from(records).where(eq(records.id,id)).for('update');if(r.data.state!=='submitting'||r.data.submittedFingerprint!==claim.fingerprint)throw new PrivacyWorkflowError('conflict');await event(tx,r,providerId?'mail_accepted':'mail_acceptance_unknown',{...r.data,state:providerId?'accepted':'unknown',providerId,delivery:'unverified'},'system:privacy-worker',{providerId});});
+   await database.transaction(async tx=>{const [r]=await tx.select().from(records).where(eq(records.id,id)).for('update');if(r.data.state!=='submitting'||r.data.submittedFingerprint!==claim.fingerprint)throw new PrivacyWorkflowError('conflict');await event(tx,r,providerId?'mail_accepted':'mail_acceptance_unknown',{...r.data,state:providerId?'accepted':'unknown',providerId,delivery:'unverified'},'system:privacy-worker',{providerId});
+    // A trace copy is a separate, unapproved draft. A failed or repeated dispatch cannot resend the subscriber link.
+    if(r.data.kind==='confirmation'){
+     await tx.insert(records).values({kind:'attention',scopeKey:'confirmation-receipt:'+id,data:{
+      kind:'confirmation_receipt',state:'pending_approval',attempts:0,originalJobId:id,...(r.data.pilotMailbox?{pilotMailbox:r.data.pilotMailbox}:{}),accepted:providerId!==null,
+     }}).onConflictDoNothing();
+    }
+   });
    return{state:providerId?'accepted':'unknown'};
   },
   async recordDelivery(providerId:string,eventId:string,status:'delivered'|'bounced'|'complained'){return database.transaction(async tx=>{const rows=await tx.select().from(records).where(and(eq(records.kind,'attention'),sql`${records.data}->>'providerId'=${providerId}`)).limit(2);if(rows.length!==1)throw new PrivacyWorkflowError('not_found');const [r]=await tx.select().from(records).where(eq(records.id,rows[0].id)).for('update');const receipt=privacyHash({eventId,providerId});const [prior]=await tx.select().from(records).where(and(eq(records.kind,'connector'),eq(records.scopeKey,'resend:'+receipt)));if(prior)return;
@@ -103,7 +198,7 @@ export function createPrivacyOperations(database:Database,options:{ownerEmail():
    await event(tx,p,'retention_plan_applied',{...p.data,state:'applied',reviewRef,appliedAt:now().toISOString()},a.id,{returnedRows:plan.selected.length,reviewRef});return{applied:plan.selected.length,providers:'not_processed',backups:'not_processed'};
   });},
   async finishRecovery(a:PrivacyAdminIdentity,input:{expectedVersion:number;reviewRef:string}){return database.transaction(async tx=>{await auth(tx,a,true);const [r]=await tx.select().from(records).where(and(eq(records.kind,'recovery'),eq(records.scopeKey,'processing_hold'))).for('update');if(!r||r.version!==input.expectedVersion||input.reviewRef.trim().length<3)throw new PrivacyWorkflowError('conflict');await event(tx,r,'recovery_reconciled',{...r.data,hold:false,reconciliationRef:input.reviewRef,resumedAt:now().toISOString()},a.id,{reviewRef:input.reviewRef});return{hold:false};});},
-  async pendingIds(){return database.transaction(async tx=>{const rows=await tx.select({id:records.id}).from(records).where(and(eq(records.kind,'attention'),sql`(${records.data}->>'state'='approved' or (${records.data}->>'kind'='privacy_attention' and ${records.data}->>'state'='pending_approval'))`)).orderBy(sql`case when ${records.data}->>'kind'='privacy_attention' then 0 else 1 end`,records.updatedAt).limit(10);return rows.map(r=>r.id);});},
+  async pendingIds(){return database.transaction(async tx=>{const rows=await tx.select({id:records.id}).from(records).where(and(eq(records.kind,'attention'),sql`${records.data}->>'pilotMailbox' IS NULL`,sql`(${records.data}->>'state'='approved' or (${records.data}->>'kind'='privacy_attention' and ${records.data}->>'state'='pending_approval'))`)).orderBy(sql`case when ${records.data}->>'kind'='privacy_attention' then 0 else 1 end`,records.updatedAt).limit(10);return rows.map(r=>r.id);});},
  };
 }
 export type PrivacyOperations=ReturnType<typeof createPrivacyOperations>;

@@ -4,6 +4,7 @@ export interface PrivacyWithdrawalPage {
   nextCursor: string | null;
   accessExpiresAt: string;
   ownerHistory?: true;
+  ownerPilot?: true;
   accessRemainingMs?: number;
 }
 
@@ -34,6 +35,7 @@ export type OwnerHistory =
         action: ChoiceAction;
         recordedAt: string;
         source: ChoiceSource | null;
+        rehearsal?: true;
         noticeVersion: string | null;
       }[];
       incomplete: boolean;

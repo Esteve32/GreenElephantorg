@@ -71,6 +71,7 @@ export async function readOwnerHistory(
     const changes = record ? await tx.select({
       action: events.action, at: events.recordedAt, version: events.version,
       source: sql<string | null>`${events.evidence}->>'source'`,
+      rehearsal: sql<boolean>`coalesce(${events.evidence}->'rehearsal' = 'true'::jsonb, false)`,
       state: sql<string | null>`${events.evidence}->>'state'`,
       savedVersion: sql<string | null>`${events.evidence}->>'noticeVersion'`, linkedVersion,
     }).from(events).leftJoin(notice, and(isMarketingNotice, sql`${notice.id} = ${events.evidence}->>'noticeId'`))
@@ -90,7 +91,8 @@ export async function readOwnerHistory(
         && (action !== 'confirmed' || (noticeVersion !== null && event.state === 'confirmed'));
       if (!supported || !noticeVersion) incomplete = true;
       const displayAction: ChoiceAction = supported ? action : 'unverified';
-      return [{ action: displayAction, recordedAt: event.at.toISOString(), source, noticeVersion }];
+      return [{ action: displayAction, recordedAt: event.at.toISOString(), source, noticeVersion,
+        ...(event.rehearsal ? { rehearsal: true as const } : {}) }];
     });
     return audited({ match: 'one', suppressed: Boolean(block), currentNoticeVersion: versionLabel(current?.version),
       ledgerWithdrawalAt: links[0]?.at.toISOString() ?? null, history, incomplete });

@@ -10,6 +10,7 @@ import type { PrivacyWithdrawalPage } from '@shared/privacy-admin';
 export function registerPrivacyAdminRoutes(app: Express, deps: {
   bindings: () => string | undefined;
   owner?: () => string | undefined;
+  pilotEnabled?: () => boolean;
   findAdmin: (id: string) => Promise<PrivacyAdminIdentity | undefined>;
   history?: {
     enabled(): boolean;
@@ -61,6 +62,7 @@ export function registerPrivacyAdminRoutes(app: Express, deps: {
       const accessRemainingMs = access.expiresAt - Date.now();
       if (accessRemainingMs <= 0) return res.status(403).json({ code: 'google_sign_in_required' });
       return res.json({ ...page, ownerHistory: canSearch(req, access.actor) || undefined,
+        ownerPilot: (canSearch(req, access.actor) && deps.pilotEnabled?.() === true) || undefined,
         accessRemainingMs, accessExpiresAt: new Date(access.expiresAt).toISOString() });
     } catch {
       return res.status(503).json({ code: 'privacy_unavailable' });
