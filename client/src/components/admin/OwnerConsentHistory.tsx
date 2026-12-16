@@ -27,11 +27,12 @@ export function ChoiceEvidence({ result }: { result: OwnerHistory }) {
   return <div className="space-y-4 break-words">
     <h3 className="text-xl font-semibold">Newsletter and marketing updates</h3>
     <p>One website contact matched. All times are in Helsinki.</p>
+    {result.history.some(event => event.rehearsal) && <p className="font-semibold text-teal-200">One-inbox test entries are labelled below. A test confirmation keeps the inbox outside newsletter sends.</p>}
     {result.suppressed && <p className="font-semibold text-amber-200">Marketing is blocked for this contact.</p>}
     {result.incomplete && <p className="text-amber-200">History is incomplete. Check missing or conflicting evidence before answering. Up to 100 events are shown.</p>}
     <dl className="grid gap-3 sm:grid-cols-2">
-      <div><dt>Last confirmation in this history</dt><dd className="font-semibold">{confirmed ? date(confirmed.recordedAt) : 'Not recorded here'}</dd></div>
-      <div><dt>Last withdrawal in this history</dt><dd className="font-semibold">{withdrawn ? date(withdrawn.recordedAt)
+      <div><dt>Last confirmation in this history{confirmed?.rehearsal && ' · One-inbox test'}</dt><dd className="font-semibold">{confirmed ? date(confirmed.recordedAt) : 'Not recorded here'}</dd></div>
+      <div><dt>Last withdrawal in this history{withdrawn?.rehearsal && ' · One-inbox test'}</dt><dd className="font-semibold">{withdrawn ? date(withdrawn.recordedAt)
         : result.ledgerWithdrawalAt ? 'See the separate unsubscribe log below' : 'Not recorded here'}</dd></div>
     </dl>
     <p><strong>Separate unsubscribe log</strong> {result.ledgerWithdrawalAt ? date(result.ledgerWithdrawalAt) : 'No linked entry'}</p>
@@ -39,7 +40,7 @@ export function ChoiceEvidence({ result }: { result: OwnerHistory }) {
     <p>Current notice version on file — {result.currentNoticeVersion ?? 'Unverified'}</p>
     {result.history.length ? <ol className="space-y-3" aria-label="Recorded choices, newest first">
       {result.history.map((event, index) => <li className="border-t border-white/20 pt-3" key={index}>
-        <strong>{labels[event.action]}</strong> — {date(event.recordedAt)}
+        <strong>{labels[event.action]}{event.rehearsal && ' · One-inbox test'}</strong> — {date(event.recordedAt)}
         <div className="text-white/80">{event.source ? sources[event.source] : 'Source unknown'} · Notice version {event.noticeVersion ?? 'unknown'}</div>
       </li>)}
     </ol> : <p>No dated choices in the website workflow. An older contact or preference alone cannot prove permission.</p>}

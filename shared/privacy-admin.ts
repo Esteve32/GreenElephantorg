@@ -4,7 +4,12 @@ export interface PrivacyWithdrawalPage {
   nextCursor: string | null;
   accessExpiresAt: string;
   ownerHistory?: true;
+  ownerPilot?: true;
   accessRemainingMs?: number;
+}
+
+export function tabAfterPrivacyRefresh(selected: string, page: Pick<PrivacyWithdrawalPage, 'ownerPilot'>): string {
+  return selected === 'pilot' && !page.ownerPilot ? 'overview' : selected;
 }
 
 // Use the shorter of the wall-clock deadline and the server's remaining
@@ -34,6 +39,7 @@ export type OwnerHistory =
         action: ChoiceAction;
         recordedAt: string;
         source: ChoiceSource | null;
+        rehearsal?: true;
         noticeVersion: string | null;
       }[];
       incomplete: boolean;
