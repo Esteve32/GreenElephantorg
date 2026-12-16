@@ -1,3 +1,4 @@
+import OwnerConsentHistory from '@/components/admin/OwnerConsentHistory';
 import PrivacyWorkflows from '@/components/admin/PrivacyWorkflows';
 import RopaRegister from '@/components/admin/RopaRegister';
 import { AdminTroubleshooting } from '@/components/admin/AdminTroubleshooting';
@@ -10,9 +11,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SEO } from '@/components/SEO';
-import type { PrivacyWithdrawalPage } from '@shared/privacy-admin';
+import { remainingPrivacyMs, type PrivacyWithdrawalPage } from '@shared/privacy-admin';
 
-type State = { kind: 'loading' } | { kind: 'error'; code: string } | { kind: 'ready'; page: PrivacyWithdrawalPage };
+type State = { kind: 'loading' } | { kind: 'error'; code: string } | { kind: 'ready'; page: PrivacyWithdrawalPage & { deadline: number } };
 const tabs = [
   ['overview', 'Overview', BookOpen], ['consent', 'Consent history', History],
   ['notices', 'Notice wording', BookOpen], ['outbox', 'Email review', Inbox], ['retention', 'Retention', History], ['inbox', 'Privacy inbox', Inbox], ['health', 'Troubleshooting', Activity],
@@ -39,17 +40,19 @@ export default function RoPAAdmin() {
       setState({ kind: 'loading' });
       if (document.hidden) return;
       try {
+        const startedAt = performance.now();
         const response = await fetch('/api/admin/privacy/withdrawals' + (cursor ? '?after=' + encodeURIComponent(cursor) : ''), {
           credentials: 'include', cache: 'no-store', signal,
         });
         const body = await response.json();
         if (signal.aborted) return;
         if (!response.ok) { setState({ kind: 'error', code: body.code || 'privacy_unavailable' }); return; }
-        const remaining = Date.parse(body.accessExpiresAt) - Date.now();
+        const receivedAt = performance.now();
+        const remaining = remainingPrivacyMs(body, receivedAt - startedAt);
         if (!Number.isFinite(remaining) || remaining <= 0) {
           setState({ kind: 'error', code: 'google_sign_in_required' }); return;
         }
-        setState({ kind: 'ready', page: body });
+        setState({ kind: 'ready', page: { ...body, deadline: receivedAt + remaining } });
         expiry = setTimeout(() => setState({ kind: 'error', code: 'google_sign_in_required' }), remaining);
       } catch {
         if (!signal.aborted) setState({ kind: 'error', code: 'privacy_unavailable' });
@@ -92,7 +95,9 @@ export default function RoPAAdmin() {
           <p className="text-sm text-white/60">This workspace is being built in stages. Its availability does not certify GDPR compliance. HR and employer payers have no access here.</p>
         </TabsContent>
         <TabsContent value="consent" className="space-y-4">
-          <PrivacyWorkflows kind="consent" accessExpiresAt={page.accessExpiresAt}/>
+          {page.ownerHistory
+            ? <OwnerConsentHistory accessExpiresAt={page.accessExpiresAt} deadline={page.deadline} />
+            : <PrivacyWorkflows kind="consent" accessExpiresAt={page.accessExpiresAt}/>}
           <Card className={surface}><CardHeader className="gap-3"><div className="flex justify-between gap-3 flex-wrap"><CardTitle>Marketing withdrawals</CardTitle><Button variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4 mr-2" />Refresh</Button></div>
             <p className="text-white/70">Newest first · up to 25 records per page · times shown in Helsinki. Each page read is audited before records are returned.</p></CardHeader>
             <CardContent>

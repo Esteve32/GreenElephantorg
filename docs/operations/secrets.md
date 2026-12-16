@@ -75,6 +75,7 @@ for the named-account preflight, session rejection and controlled operator recov
 <a id="privacy-workflow-candidate"></a>
 ## Privacy workflow candidate
 
+- `PRIVACY_OWNER_HISTORY_ENABLED=false` by default. This is a separate, owner-only read mode. It needs the existing named owner, privacy binding and enabled passkey. The workflow, worker and delivery switches below must be absent or exactly `false`. A conflicting preview configuration closes both the preview and the broader workflow. The independent signed withdrawal route stays available. See [restricted search checks](replit-deployment.md#owner-consent-history).
 - `PRIVACY_WORKFLOWS_ENABLED=false`: new notice/choice/case operations remain unavailable until the additive migration and access configuration are verified. Existing withdrawal suppression stays active independently while this flag is false. Legacy marketing flags alone no longer authorise campaigns.
 - `PRIVACY_WORKER_ENABLED=false`: no new background privacy work unless explicitly enabled together with workflows. The former daily digest scheduler is no longer started.
 - `PRIVACY_MAIL_SENDING_ENABLED=false`: independent final transport gate. An enabled worker still needs a fingerprint-matched human approval and the Resend connector. Previewing or approving a draft does not turn this flag on.

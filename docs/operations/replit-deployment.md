@@ -201,6 +201,42 @@ reviewer and revisit the approval count if repository ownership changes.
   publication. It is a destructive data operation, not a deployment requirement.
 - The approved AI-LIT scope and the MY5 pause remain separate; publication does not resume MY5.
 
+<a id="owner-consent-history"></a>
+## Owner consent history (review candidate)
+
+This optional first stage only searches existing evidence. The broad workflow switch also
+opens public subscriptions and administrative changes. Leave it off during this stage.
+
+1. Review the exact release and rollback sources and record existing switch states privately.
+   Require a clean build and tests and a production preview with zero proposed database
+   changes and copying off. No migration, backfill, mail credential or new notice is needed
+   for the search. Check the existing database role can read the relevant contact, privacy,
+   notice and suppression records and insert the access audit.
+2. First use an isolated test environment with fictional records and delivery blocked.
+   Keep the existing named owner, privacy binding and owner passkey verification.
+   Only after approval for that environment set `PRIVACY_OWNER_HISTORY_ENABLED=true`.
+   Keep `PRIVACY_WORKFLOWS_ENABLED`, `PRIVACY_WORKER_ENABLED` and
+   `PRIVACY_MAIL_SENDING_ENABLED` unset or exactly `false`. Leave campaigns paused
+   separately. Do not start the full application against production for a local test.
+3. At the passkey site, open **RoPA and Privacy → Consent history**. Check an older
+   contact with no confirmed date, an independent unsubscribe entry, and two dated
+   confirmation and withdrawal cycles. Check Helsinki times, source and historical notice
+   versions. The separate log keeps one withdrawal per contact and can overlap the timeline.
+   A missing date, confirmed event or notice version alone cannot authorise an email.
+4. Check refusal, duplicate matches, blocked searches, expiry, revoked access, failed audit
+   and clearing the form. Ensure only the small access audit changed. No search address in
+   URLs, logs or exports. Verify public write paths remain closed and the existing signed
+   withdrawal remains available. Stop if records, notices, job queues or recipients change.
+5. For a separately approved rollback restore the prior off or absent preview setting while
+   keeping the three broader switches off. If necessary use the prior reviewed build and
+   verify passkey access, search unavailable and suppression intact. Preserve evidence,
+   audit rows, credentials and database history. Never restore a database for this switch.
+
+Any wider activation requires its own review. Verify a current bilingual notice, explicit
+confirmation or refusal, private subscriber-only links and a separate link-free receipt.
+Reconcile outstanding jobs, existing withdrawals and recipient exclusions first. A passing
+owner search does not enable public collection, prove delivery or approve a newsletter.
+
 ## Rollback
 
 Record the previous deployed GitHub commit before publication. Roll back by selecting

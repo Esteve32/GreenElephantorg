@@ -1,3 +1,7 @@
+import { registerPrivacyAdminRoutes } from './privacy-admin-routes';
+import { registerPrivacyWorkflowRoutes, registerPublicConsentRoutes } from './privacy-workflow-routes';
+import { privacyMode } from './privacy-mode';
+let searchOn = true, searchReads = 0, auditFailed = false;
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -122,6 +126,24 @@ before(async () => {
     verifyIdentity: async () => ({ id: googleIdentity.googleId, email: googleIdentity.email, name: undefined, picture: undefined }),
   });
   registerAdminSessionRoutes(app, current);
+  registerPrivacyAdminRoutes(app, {
+    ...current, bindings: () => bindings,
+    readAudited: async () => ({ events: [], nextCursor: null }),
+    history: {
+      enabled: () => searchOn,
+      read: async (who, email) => {
+        searchReads++;
+        assert.equal(who.id, owner.id);
+        assert.equal(email, 'test@example.invalid');
+        if (auditFailed) throw Error('private database details');
+        return { match: 'none' };
+      },
+    },
+  });
+  const off = { ...current, store: {} as never, bindings: () => bindings, enabled: () =>
+    privacyMode({ ADMIN_OWNER_PASSKEY_ENABLED: 'true', PRIVACY_OWNER_HISTORY_ENABLED: 'true' }) === 'workflows', siteUrl: () => SITE_ORIGIN };
+  registerPrivacyWorkflowRoutes(app, off);
+  registerPublicConsentRoutes(app, off);
   registerRopaRoutes(app, {
     ...current, bindings: () => bindings, siteUrl: () => SITE_ORIGIN,
     store: {
@@ -141,6 +163,7 @@ before(async () => {
 
 beforeEach(async () => {
   enabled = true;
+  searchOn = true; searchReads = 0; auditFailed = false;
   actor = owner;
   googleIdentity = owner;
   bindings = JSON.stringify({ [owner.id]: owner.googleId });
@@ -348,4 +371,79 @@ test('sign-out cancels Google, pending passkey and completed admin sign-in', asy
   const signedOut = (await storedSessions())[sid];
   assert.equal(signedOut.clientUserId, 'portal-fixture');
   assert.equal(signedOut.adminOwnerPasskeyProof, undefined);
+});
+
+const historyPath = '/api/admin/privacy/consent-history';
+const address = { email: 'test@example.invalid' };
+test('owner search is opt-in and refuses competing or malformed feature settings', () => {
+  assert.equal(privacyMode({ PRIVACY_WORKFLOWS_ENABLED: 'true' }), 'workflows');
+  assert.equal(privacyMode({ PRIVACY_OWNER_HISTORY_ENABLED: 'false', PRIVACY_WORKFLOWS_ENABLED: 'true' }), 'workflows');
+  const valid = { ADMIN_OWNER_PASSKEY_ENABLED: 'true', PRIVACY_OWNER_HISTORY_ENABLED: 'true' };
+  assert.equal(privacyMode({}), 'off');
+  assert.equal(privacyMode(valid), 'owner_history');
+  assert.equal(privacyMode({ ...valid, ADMIN_OWNER_PASSKEY_ENABLED: 'false' }), 'off');
+  assert.equal(privacyMode({ ...valid, PRIVACY_OWNER_HISTORY_ENABLED: 'TRUE' }), 'off');
+  for (const flag of ['PRIVACY_WORKFLOWS_ENABLED', 'PRIVACY_WORKER_ENABLED', 'PRIVACY_MAIL_SENDING_ENABLED']) {
+    assert.equal(privacyMode({ ...valid, [flag]: 'true' }), 'off');
+    assert.equal(privacyMode({ ...valid, [flag]: '0' }), 'off');
+    assert.equal(privacyMode({ ...valid, [flag]: 'false' }), 'owner_history');
+  }
+});
+
+test('owner history uses a checked passkey, named binding and exact JSON body on the passkey site', async () => {
+  const cookie = await googleStep();
+  assert.equal((await send(historyPath, cookie, address)).status, 401);
+  await enroll(cookie);
+  assert.equal((await send(historyPath, cookie, address)).status, 401);
+  const admin = await authenticate(cookie);
+  const capability = async () => JSON.parse((await send('/api/admin/privacy/withdrawals', admin)).body).ownerHistory;
+  searchOn = false;
+  assert.equal(await capability(), undefined);
+  assert.equal((await send(historyPath, admin, address)).status, 503);
+  searchOn = true;
+  assert.equal(await capability(), true);
+  assert.equal((await send(historyPath, admin)).status, 404);
+  assert.equal((await send(historyPath + '?extra=true', admin, address)).status, 400);
+  assert.equal((await send(historyPath, admin, { email: 'invalid' })).status, 400);
+  assert.equal((await send(historyPath, admin, { ...address, filter: 'case' })).status, 400);
+  assert.equal((await send(historyPath, admin, address, { Origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await send(historyPath, admin, address, { 'Content-Type': 'text/plain' })).status, 403);
+  const saved = bindings; bindings = '{}';
+  assert.equal((await send(historyPath, admin, address)).status, 403);
+  bindings = saved;
+  assert.equal(searchReads, 0);
+  const response = await send(historyPath, admin, address);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers['cache-control'], 'no-store');
+  assert.equal(response.headers['referrer-policy'], 'no-referrer');
+  assert.deepEqual(JSON.parse(response.body).result, { match: 'none' });
+  const remaining = JSON.parse(response.body).accessRemainingMs;
+  assert.ok(remaining > 0 && remaining <= 30 * 60 * 1000);
+  assert.equal(response.body.includes(address.email), false);
+  auditFailed = true;
+  const failed = await send(historyPath, admin, address);
+  assert.equal(failed.status, 503);
+  assert.deepEqual(JSON.parse(failed.body), { code: 'privacy_unavailable' });
+  await database.exec('UPDATE admin_owner_passkeys SET revoked_at = now()');
+  assert.equal((await send(historyPath, admin, address)).status, 401);
+  assert.equal(searchReads, 2);
+});
+
+test('a search session cannot use full workflows, public enrolment or approvals and expires after 30 minutes', async () => {
+  const cookie = await googleStep();
+  await enroll(cookie);
+  const admin = await authenticate(cookie);
+  const base = '/api/admin/privacy/workflows';
+  assert.equal((await send(base + '?kind=consent', admin)).status, 503);
+  assert.equal((await send('/api/email/notice', admin)).status, 503);
+  for (const path of ['/api/newsletter', '/api/email/subscribe', '/api/email/confirm-subscription',
+    ...['lookup', 'notices', 'cases', 'notifications', 'retention/apply', 'recovery', 'example/approve'].map(s => base + '/' + s)]) {
+    assert.equal((await send(path, admin, {})).status, 503, path);
+  }
+  const [sid, value] = Object.entries(await storedSessions()).find(([, v]) => v.isAdmin)!;
+  value.adminAuthenticatedAt = Date.now() - 31 * 60_000;
+  value.adminOwnerPasskeyProof!.verifiedAt = value.adminAuthenticatedAt;
+  await new Promise<void>(resolve => sessions.set(sid, value, () => resolve()));
+  assert.equal((await send(historyPath, admin, address)).status, 401);
+  assert.equal(searchReads, 0);
 });

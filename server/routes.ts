@@ -1,3 +1,5 @@
+import { privacyMode } from './privacy-mode';
+import { readOwnerHistory } from './privacy-owner-history';
 import { createTypeformRuntime } from './typeform-runtime';
 import { withConfirmedMarketingPermission } from './privacy-permission';
 import { privacyStore,privacyOperations,privacyEnabled } from './privacy-runtime';
@@ -83,6 +85,17 @@ if (STRIPE_KEY) {
 export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoogleAccess): Promise<Server> {
   // Register before the legacy body-copying audit helper. Every RoPA read/write
   // has a minimal durable audit inside its own database transaction.
+  registerPrivacyAdminRoutes(app, {
+    bindings: () => process.env.PRIVACY_ADMIN_GOOGLE_BINDINGS,
+    owner: () => process.env.ADMIN_OWNER_EMAIL,
+    findAdmin: id => storage.getAdminUserById(id),
+    readAudited: readPrivacyWithdrawalsAudited,
+    history: {
+      enabled: () => privacyMode(process.env) === 'owner_history',
+      read: (actor, email) => readOwnerHistory(db, actor, email),
+    },
+  });
+
   registerRopaRoutes(app, {
     bindings: () => process.env.PRIVACY_ADMIN_GOOGLE_BINDINGS,
     owner: () => process.env.ADMIN_OWNER_EMAIL,
@@ -715,13 +728,6 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
         message: "We encountered an issue. Please try again."
       });
     }
-  });
-
-  registerPrivacyAdminRoutes(app, {
-    bindings: () => process.env.PRIVACY_ADMIN_GOOGLE_BINDINGS,
-    owner: () => process.env.ADMIN_OWNER_EMAIL,
-    findAdmin: id => storage.getAdminUserById(id),
-    readAudited: readPrivacyWithdrawalsAudited,
   });
 
   registerEmailPreferenceRoutes(app, {
