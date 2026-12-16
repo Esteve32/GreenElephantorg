@@ -21,6 +21,7 @@ import { publicAnalyticsConfig, validMeasurementId } from '../shared/marketing-a
 import { contacts } from '@shared/schema';
 import { redeemFreeScan, recordPaidScan, notifyScanPurchase, recoverScanPurchaseEmail, remindScanOnce } from './scan-purchase-service';
 import { validScanPayment } from './scan-purchase-validation';
+import { createWebshopPaymentStore } from './webshop-payment-ownership';
 import { eligibleMarketingContacts, marketingFooter } from "./marketing-email";
 import { escapeEmailHtml } from "./scan-results-email";
 import { verifyTypeformSignature, operationKey, OPERATION_PREFIX, normalizeEmail, emailLanguage, publicSiteOrigin, verifiedEmailToken } from "./delivery-security";
@@ -69,6 +70,7 @@ import {
 
 // Stripe integration from blueprint:javascript_stripe
 // Gracefully handle missing Stripe keys to allow app to start
+const webshopPayments = createWebshopPaymentStore(db);
 const STRIPE_KEY = process.env.STRIPE_SECRET_KEY;
 let stripe: Stripe | null = null;
 
@@ -152,6 +154,7 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
         receipt_email: customerEmail || undefined,
       });
       
+      await webshopPayments.register(paymentIntent, "coaching", String(packageId));
       res.json({ clientSecret: paymentIntent.client_secret });
     } catch (error: any) {
       console.error("Stripe payment intent error:", error);
@@ -200,7 +203,11 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
       // Handle successful payment
       if (event.type === 'payment_intent.succeeded') {
         const paymentIntent = event.data.object as Stripe.PaymentIntent;
-        if(paymentIntent.metadata.product==='satellitescan') {
+        const ownership = await webshopPayments.check(paymentIntent, event.livemode);
+        if (ownership.status === "unavailable") return res.status(503).json({ message: "Payment ownership check unavailable" });
+        if (ownership.status === "unowned") return res.json({ received: true, ignored: "unowned_payment" });
+        if (ownership.status === "mismatch") return res.status(400).json({ message: "Payment does not match the recorded checkout" });
+        if (ownership.kind === "satellitescan") {
           if(!validScanPayment(paymentIntent.amount_received,paymentIntent.currency)) return res.status(400).json({message:'Unexpected Scan payment amount or currency'});
           const {purchase,notifyAllowed}=await recordPaidScan(paymentIntent.id,normalizeEmail(paymentIntent.metadata.customerEmail||paymentIntent.receipt_email),paymentIntent.metadata.customerName||null,emailLanguage(paymentIntent.metadata.language));
           if(!notifyAllowed) return res.json({received:true,emailReconciliationRequired:true,emailDelivery:'unverified'});
@@ -210,10 +217,11 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
 
         
         // Extract metadata with fallback to receipt_email
-        const { packageId, packageName, customerName } = paymentIntent.metadata;
+        const { packageName, customerName } = paymentIntent.metadata;
+        const packageId = ownership.product;
         // Use metadata customerEmail first, then fall back to receipt_email
         const customerEmail = paymentIntent.metadata.customerEmail || paymentIntent.receipt_email || '';
-        const amount = (paymentIntent.amount / 100).toString(); // Convert cents to EUR
+        const amount = (paymentIntent.amount_received / 100).toString(); // Verified cents to EUR
         
         console.log('📧 Payment Intent customer email sources:');
         console.log('  - metadata.customerEmail:', paymentIntent.metadata.customerEmail || 'NOT SET');
@@ -236,7 +244,7 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
           const purchase = await storage.createPurchase({
             customerEmail: customerEmail,
             customerName: customerName || undefined,
-            packageId: packageId || 'unknown',
+            packageId,
             packageName: packageName,
             amount: amount,
             stripePaymentIntentId: paymentIntent.id,
@@ -259,7 +267,7 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
             customerEmail,
             customerName: customerName || null,
             packageName,
-            packageId: packageId || 'unknown',
+            packageId,
             amount,
             paymentIntentId: paymentIntent.id,
             purchaseId: purchase.id,
@@ -271,7 +279,7 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
             console.log('👉 Include Calendly link: https://calendly.com/greenelephant/satellite-scan-session');
           }
 
-          if (paymentIntent.metadata.product === 'portal_subscription' && paymentIntent.metadata.couponCode) {
+          if (ownership.kind === 'portal_subscription' && paymentIntent.metadata.couponCode) {
             try {
               const coupon = await storage.getCouponByCode(paymentIntent.metadata.couponCode);
               if (coupon) {
@@ -1613,6 +1621,7 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
         receipt_email: customerEmail || undefined,
       });
       
+      await webshopPayments.register(paymentIntent, "satellitescan", "satellitescan");
       res.json({ clientSecret: paymentIntent.client_secret, amount: SATELLITE_SCAN_PRICE, currency: "eur" });
     } catch (error: any) {
       console.error("Satellitescan payment intent error:", error);
@@ -1678,6 +1687,7 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
         receipt_email: customerEmail || undefined,
       });
       
+      await webshopPayments.register(paymentIntent, "portal_subscription", "portal_subscription");
       res.json({ clientSecret: paymentIntent.client_secret, amount: finalAmount, couponStatus });
     } catch (error: any) {
       console.error("Subscription payment intent error:", error);
@@ -1811,15 +1821,18 @@ export async function registerRoutes(app: Express, ownerPasskey: OwnerPasskeyGoo
       }
 
       if (event.type === 'payment_intent.succeeded') {
-        const intent=event.data.object as Stripe.PaymentIntent;
-        if(intent.metadata.product==='satellitescan') {
-          if(!validScanPayment(intent.amount_received,intent.currency)) return res.status(400).json({message:'Unexpected Scan payment amount or currency'});
-          const email=normalizeEmail(intent.metadata.customerEmail||intent.receipt_email);
-          const {purchase,notifyAllowed}=await recordPaidScan(intent.id,email,intent.metadata.customerName||null,emailLanguage(intent.metadata.language));
-          if(!notifyAllowed) return res.json({received:true,emailReconciliationRequired:true,emailDelivery:'unverified'});
-          const accepted=await notifyScanPurchase(purchase);
-          if(!accepted) console.error('Scan payment recorded; email acceptance requires reconciliation');
-        }
+        const intent = event.data.object as Stripe.PaymentIntent;
+        const ownership = await webshopPayments.check(intent, event.livemode);
+        if (ownership.status === "unavailable") return res.status(503).json({ message: "Payment ownership check unavailable" });
+        if (ownership.status === "unowned") return res.json({ received: true, ignored: "unowned_payment" });
+        if (ownership.status === "mismatch") return res.status(400).json({ message: "Payment does not match the recorded checkout" });
+        if (ownership.kind !== "satellitescan") return res.json({ received: true, ignored: "different_checkout" });
+        if (!validScanPayment(intent.amount_received, intent.currency)) return res.status(400).json({ message: "Unexpected Scan payment amount or currency" });
+        const email = normalizeEmail(intent.metadata.customerEmail || intent.receipt_email);
+        const { purchase, notifyAllowed } = await recordPaidScan(intent.id, email, intent.metadata.customerName || null, emailLanguage(intent.metadata.language));
+        if (!notifyAllowed) return res.json({ received: true, emailReconciliationRequired: true, emailDelivery: "unverified" });
+        const accepted = await notifyScanPurchase(purchase);
+        if (!accepted) console.error("Scan payment recorded; email acceptance requires reconciliation");
       }
 
       res.json({ received: true });

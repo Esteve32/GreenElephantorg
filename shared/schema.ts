@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, jsonb, timestamp, integer, bigint, index, uniqueIndex, check } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, jsonb, timestamp, integer, bigint, boolean, index, uniqueIndex, check } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -362,6 +362,20 @@ export type InsertContactMessage = z.infer<typeof insertContactMessageSchema>;
 export type ContactMessage = typeof contactMessages.$inferSelect;
 
 // Satellite Scan purchases (beta product)
+export const webshopPaymentIntents = pgTable("webshop_payment_intents", {
+  paymentIntentId: text("payment_intent_id").primaryKey(),
+  livemode: boolean("livemode").notNull(),
+  kind: text("kind", { enum: ["coaching", "satellitescan", "portal_subscription"] }).notNull(),
+  product: text("product").notNull(),
+  amount: integer("amount").notNull(),
+  currency: text("currency").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => [
+  check("webshop_payment_intent_kind", sql`${table.kind} IN ('coaching', 'satellitescan', 'portal_subscription')`),
+  check("webshop_payment_intent_amount", sql`${table.amount} > 0`),
+  check("webshop_payment_intent_currency", sql`${table.currency} ~ '^[a-z]{3}$'`),
+]);
+
 export const satellitescanPurchases = pgTable("satellitescan_purchases", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   customerEmail: text("customer_email").notNull(),
