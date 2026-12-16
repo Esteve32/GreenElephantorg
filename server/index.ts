@@ -61,6 +61,9 @@ app.use('/api/webhooks/resend-service', express.json({limit:'128kb',verify:(req,
 // Owner passkey requests have a small limit and no raw-body copy.
 app.use('/api/admin/auth/owner-passkey', express.json({ limit: '32kb' }));
 
+// Limit the private search and keep it out of the global raw-body copy.
+app.use('/api/admin/privacy/consent-history', express.json({ limit: '1kb', inflate: false }));
+
 // Global JSON parser for all other routes
 app.use(express.json({
   limit: '10mb',

@@ -5,10 +5,26 @@ import type { SessionData } from 'express-session';
 import express from 'express';
 import { checkPrivacyAccess, PRIVACY_SESSION_MS, validAdminOAuthState, verifiedAdminGoogleUser, type PrivacyAdminIdentity } from './privacy-admin-access';
 import { registerPrivacyAdminRoutes } from './privacy-admin-routes';
+import { remainingPrivacyMs } from '@shared/privacy-admin';
 
 const actor: PrivacyAdminIdentity = { id: 'fixture-admin', email: 'privacy@greenelephant.org', googleId: '123456789', role: 'admin', isActive: 'true' };
 const config = JSON.stringify({ [actor.id]: actor.googleId });
 const now = Date.parse('2026-10-08T08:00:00Z');
+test('a slow clock and a delayed response cannot extend the privacy screen lifetime', () => {
+  const accessExpiresAt = new Date(now + 3000).toISOString();
+  const page = { accessExpiresAt, accessRemainingMs: 3000 };
+  assert.equal(remainingPrivacyMs(page, 200, now - 300000), 2800);
+  assert.equal(remainingPrivacyMs(page, 200, now + 2000), 1000);
+  assert.equal(remainingPrivacyMs(page, 3100, now - 300000), 0);
+  assert.equal(remainingPrivacyMs(page, 200, now + 4000), 0);
+  assert.equal(remainingPrivacyMs({ accessExpiresAt }, 0, now), 0);
+  assert.equal(remainingPrivacyMs({ ...page, accessExpiresAt: 'bad' }, 0, now), 0);
+  for (const invalid of [-1, NaN, Infinity]) {
+    assert.equal(remainingPrivacyMs({ ...page, accessRemainingMs: invalid }, 0, now), 0);
+    assert.equal(remainingPrivacyMs(page, invalid, now), 0);
+  }
+});
+
 const named = (): Partial<SessionData> => ({ isAdmin: true, adminMfaVerified: true, adminGoogleAuthTime: 1000, adminUserId: actor.id, adminGoogleSubject: actor.googleId!, adminAuthenticatedAt: now - 1000, adminRole: 'super_admin' });
 
 test('privacy access is closed for missing, malformed and unassigned configuration, including super admins', async () => {
@@ -62,7 +78,8 @@ before(async () => {
   // Test-only session fixture. Production routes use the existing signed server session.
   app.use((req, _res, next) => { req.session = session as typeof req.session; next(); });
   registerPrivacyAdminRoutes(app, {
-    bindings: () => rawConfig, findAdmin: async () => liveActor,
+    bindings: () => rawConfig, findAdmin: async () => liveActor, owner: () => actor.email,
+    history: { enabled: () => true, read: async () => { calls++; return { match: 'none' }; } },
     readAudited: async (who, after) => {
       assert.equal(who.id, actor.id); calls++;
       if (after) assert.equal(after, eventId);
@@ -103,6 +120,7 @@ test('HTTP rejects malformed/duplicate pagination and extra filters before readi
   assert.equal(body.events[0].contactId, undefined);
   assert.equal(body.events[0].email, undefined);
   assert.ok(Date.parse(body.accessExpiresAt) > Date.now());
+  assert.ok(body.accessRemainingMs > 0 && body.accessRemainingMs <= PRIVACY_SESSION_MS);
 });
 
 test('HTTP waits for durable audit completion and fails without leaking records or database errors', async () => {
@@ -127,4 +145,20 @@ test('HTTP rechecks revocation after a successful read and does not offer mutati
   liveActor = actor;
   assert.equal(calls, before);
   assert.equal((await fetch(origin + '/api/admin/privacy/withdrawals', { method: 'POST' })).status, 404);
+});
+
+test('a named Google-only session cannot use the owner search, even with owner role', async () => {
+  login();
+  const prior = calls;
+  try {
+    for (const role of ['admin', 'super_admin']) {
+      liveActor = { ...actor, role };
+      const response = await fetch(origin + '/api/admin/privacy/consent-history', {
+        method: 'POST', headers: { Origin: 'https://greenelephant.org', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'person@example.invalid' }),
+      });
+      assert.equal(response.status, 403);
+    }
+    assert.equal(calls, prior);
+  } finally { liveActor = actor; }
 });

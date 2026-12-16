@@ -1,3 +1,10 @@
+import { createDatabaseWithdrawal } from './marketing-withdrawal-database';
+import { privacyMode } from './privacy-mode';
+import { readOwnerHistory } from './privacy-owner-history';
+import { operationKey } from './delivery-security';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ChoiceEvidence } from '../client/src/components/admin/OwnerConsentHistory';
 import test,{before,beforeEach,after} from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -26,6 +33,7 @@ before(async()=>{
  CREATE TABLE admin_settings(key varchar PRIMARY KEY,value text NOT NULL,updated_at timestamp NOT NULL DEFAULT now());
  CREATE TABLE admin_users(id varchar PRIMARY KEY,email text UNIQUE NOT NULL,name text,avatar_url text,google_id text UNIQUE,role text NOT NULL,is_active text NOT NULL,invited_by text,created_at timestamp NOT NULL DEFAULT now(),last_login_at timestamp);
  CREATE TABLE audit_logs(id varchar PRIMARY KEY DEFAULT gen_random_uuid(),user_email text NOT NULL,action_type text NOT NULL,resource text,details jsonb,ip_address text,created_at timestamp NOT NULL DEFAULT now());`);
+ await client.exec(await readFile('migrations/20261008_privacy_preference_events.sql','utf8'));
  await client.exec(await readFile('migrations/20261015_privacy_workflows.sql','utf8'));
  database=drizzle(client);store=createPrivacyWorkflowStore(database,{ownerEmail:()=>actor.email,confirmationKey:()=>key,now:()=>clock});
  ops=createPrivacyOperations(database,{ownerEmail:()=>actor.email,mailConfiguration:async()=>structuredClone(mail),now:()=>clock});
@@ -106,3 +114,200 @@ test('permission gate checks current notice, withdrawal and exact recipient imme
  const p=await pending(),gate=createMarketingPermissionGate(database);let sent=0;const send=async()=>{sent++;return'receipt';};const c=await consent();assert.equal((await gate(c.subject_id,'person@example.test',send)).allowed,false);await store.confirm(p.challenge,p.token);assert.equal((await gate(c.subject_id,'other@example.test',send)).allowed,false);assert.equal((await gate(c.subject_id,'person@example.test',send)).allowed,true);await database.transaction((tx:any)=>recordWorkflowWithdrawal(tx,c.subject_id,clock));assert.equal((await gate(c.subject_id,'person@example.test',send)).allowed,false);assert.equal(sent,1);
 });
 test('signed negative choice records refusal without creating a grant or letting the old positive link replay',async()=>{const p=await pending();await store.refuse(p.challenge,p.token);assert.equal((await consent()).data.state,'refused');await assert.rejects(store.confirm(p.challenge,p.token));assert.equal((await query('SELECT consent_given FROM contacts'))[0].consent_given,'false');});
+
+const lookup = (email = 'person@example.test') => readOwnerHistory(database, actor, email);
+const display = (result: Awaited<ReturnType<typeof lookup>>) => renderToStaticMarkup(createElement(ChoiceEvidence, { result }));
+const older = async () => {
+  await client.exec(`INSERT INTO contacts(id,email,consent_given,consent_text,source)
+    VALUES('prior',' Person@Example.test ','true','older wording','newsletter')`);
+};
+async function storedEvidence() {
+  const snapshot = [];
+  for (const table of ['contacts', 'admin_settings', 'admin_users', 'privacy_preference_events',
+    'privacy_workflow_records', 'privacy_workflow_events']) {
+    snapshot.push(await query('SELECT * FROM ' + table + ' ORDER BY 1'));
+  }
+  return snapshot;
+}
+
+test('exact lookup separates unknown, old contact and ambiguous matches and never substitutes creation time', async () => {
+  assert.deepEqual(await lookup(), { match: 'none' });
+  await older();
+  const result = await lookup(' PERSON@example.test ');
+  assert.deepEqual(result, { match: 'one', suppressed: false, ledgerWithdrawalAt: null, currentNoticeVersion: null,
+    history: [], incomplete: false });
+  assert.match(display(result), /older contact/);
+  assert.equal((display(result).match(/Not recorded here/g) || []).length, 2);
+  assert.doesNotMatch(display(result), /<time/);
+  await client.exec("INSERT INTO contacts(email,consent_given,consent_text,source) VALUES('person@example.test','false','other','quiz')");
+  assert.deepEqual(await lookup(), { match: 'ambiguous' });
+  const logs = await query('SELECT details FROM audit_logs');
+  assert.equal(logs.length, 3);
+  assert.deepEqual(logs[1].details, { actorId: actor.id, returnedRows: 1 });
+  assert.doesNotMatch(JSON.stringify(logs), /person@|prior|older wording/i);
+});
+
+test('suppression alone never invents a date and a separate ledger entry survives with workflows off', async () => {
+  await older();
+  await query("INSERT INTO admin_settings(key,value) VALUES ($1,'{}')", [operationKey('marketing-suppressed', 'prior')]);
+  const blocked = await lookup();
+  assert.equal(blocked.match, 'one');
+  assert.equal(blocked.suppressed, true);
+  assert.doesNotMatch(display(blocked), /<time/);
+  await query(`INSERT INTO privacy_preference_events(contact_id,subject_key,purpose,action,source,interface_version,recorded_at)
+    VALUES ('prior',$1,'marketing_updates','withdrawn','email_preferences','email-unsubscribe-v1','2026-03-15 19:11:12+00')`,
+    [operationKey('marketing-withdrawal', 'prior')]);
+  const before = await storedEvidence();
+  const result = await lookup();
+  assert.equal(result.match, 'one');
+  assert.equal(result.ledgerWithdrawalAt, '2026-03-15T19:11:12.000Z');
+  assert.deepEqual(result.history, []);
+  assert.match(display(result), /15 Mar 2026.*21:11:12/);
+  assert.match(display(result), /Marketing is blocked/);
+  assert.match(display(result), /See the separate unsubscribe log below/);
+  assert.deepEqual(await storedEvidence(), before);
+});
+
+test('two fictional cycles retain both dated decisions, the original notice and a separate first withdrawal', async () => {
+  const p = await pending();
+  await store.confirm(p.challenge, p.token);
+  const c = await consent();
+  const stop = async () => database.transaction(async (tx: any) => {
+    await recordWorkflowWithdrawal(tx, c.subject_id, clock);
+    await tx.execute("UPDATE contacts SET consent_given='false'");
+  });
+  await stop();
+  await query(`INSERT INTO privacy_preference_events(contact_id,subject_key,purpose,action,source,interface_version,recorded_at)
+    VALUES ($1,$2,'marketing_updates','withdrawn','email_preferences','email-unsubscribe-v1','2026-10-15 10:03:00+00')`,
+    [c.subject_id, operationKey('marketing-withdrawal', c.subject_id)]);
+  const second = await notice('2'), challenge = randomUUID();
+  await store.requestSubscription({ email:'person@example.test', noticeId:second, mutationId:challenge });
+  await store.confirm(challenge, confirmationToken(challenge,key));
+  await stop();
+  await stop();
+  // Give the synthetic events distinct, known instants, independent of machine time.
+  await query("UPDATE privacy_workflow_events SET recorded_at = '2026-10-15 10:00:00+00'::timestamptz + version * interval '1 minute' WHERE record_id=$1", [c.id]);
+  await notice('3');
+  await intake('unrelated-case');
+  const before = await storedEvidence();
+  const result = await lookup();
+  assert.equal(result.match, 'one');
+  assert.deepEqual(result.history.map(x => [x.action, x.recordedAt, x.noticeVersion]), [
+    ['withdrawn','2026-10-15T10:06:00.000Z','2'], ['confirmed','2026-10-15T10:05:00.000Z','2'],
+    ['pending','2026-10-15T10:04:00.000Z','2'], ['withdrawn','2026-10-15T10:03:00.000Z','1'],
+    ['confirmed','2026-10-15T10:02:00.000Z','1'], ['pending','2026-10-15T10:01:00.000Z','1'],
+  ]);
+  assert.equal(result.currentNoticeVersion, '3');
+  assert.equal(result.ledgerWithdrawalAt, '2026-10-15T10:03:00.000Z');
+  assert.equal(result.incomplete, false);
+  assert.equal(result.history[1].source, 'email_address_confirmation');
+  assert.equal(result.history[0].source, 'signed_preference_link');
+  assert.doesNotMatch(JSON.stringify(result), /mutation|challenge|requestDigest|actorId|subjectId|contactId|@|unrelated-case|recordId|noticeId/i);
+  const html = display(result);
+  assert.match(html, /Last confirmation in this history.*13:05:00.*Last withdrawal in this history.*13:06:00/);
+  assert.match(html, /Separate unsubscribe log.*13:03:00/);
+  assert.deepEqual(await storedEvidence(), before);
+});
+
+test('a confirmation with conflicting source, choice or notice cannot supply a confirmation date', async () => {
+  const p = await pending();
+  await store.confirm(p.challenge, p.token);
+  const valid = await lookup();
+  assert.equal(valid.match, 'one');
+  assert.equal(valid.history[0].action, 'confirmed');
+  const [{ evidence }] = await query("SELECT evidence FROM privacy_workflow_events WHERE action='confirmed'");
+  for (const change of [{ source: 'website' }, { state: 'refused' }, { state: null },
+                        { noticeVersion: 'wrong' }, { noticeId: null, noticeVersion: null }]) {
+    await query("UPDATE privacy_workflow_events SET evidence = $1::jsonb WHERE action='confirmed'",
+      [JSON.stringify({ ...evidence, ...change })]);
+    const result = await lookup();
+    assert.equal(result.match, 'one');
+    assert.equal(result.incomplete, true);
+    assert.equal(result.history[0].recordedAt, valid.history[0].recordedAt);
+    assert.equal(result.history[0].action, 'unverified');
+    assert.match(display(result), /Choice needs review/);
+    assert.doesNotMatch(display(result), /Consent confirmed/);
+  }
+});
+
+test('a refusal stays distinct and contact, subject or notice conflicts cannot silently attach another record', async () => {
+  const p = await pending();
+  await store.refuse(p.challenge,p.token);
+  const result = await lookup();
+  assert.equal(result.match, 'one');
+  assert.equal(result.history[0].action, 'refused');
+  assert.equal(result.ledgerWithdrawalAt, null);
+  assert.equal((display(result).match(/Not recorded here/g) || []).length, 2);
+  await client.exec(`UPDATE privacy_workflow_events SET evidence = evidence || '{"noticeVersion":"different"}' WHERE action='refused'`);
+  const mismatch = await lookup();
+  assert.equal(mismatch.match, 'one');
+  assert.equal(mismatch.incomplete, true);
+  assert.equal(mismatch.history[0].noticeVersion, null);
+  await client.exec("UPDATE privacy_workflow_records SET scope_key='other' WHERE kind='consent'");
+  assert.deepEqual(await lookup(), { match:'ambiguous' });
+});
+
+test('audit failure and disabled operator both prevent results', async () => {
+  await older();
+  await client.exec("UPDATE admin_users SET is_active='false'");
+  await assert.rejects(lookup());
+  await client.exec("UPDATE admin_users SET is_active='true'; ALTER TABLE audit_logs ADD CONSTRAINT block_history_read CHECK (action_type <> 'privacy_owner_history_read')");
+  try { await assert.rejects(lookup()); } finally { await client.exec("ALTER TABLE audit_logs DROP CONSTRAINT block_history_read"); }
+  assert.equal((await query("SELECT * FROM audit_logs")).length,0);
+});
+
+test('long histories have a visible limit, never return extra evidence and never guess a missing version', async () => {
+  await pending();
+  const c = await consent();
+  await query(`INSERT INTO privacy_workflow_events (record_id,mutation_id,request_digest,version,action,actor_id,evidence)
+    SELECT $1,gen_random_uuid(),'fixture-only',i,'pending','subject:request','{"source":"private-unknown","noticeId":"unknown","token":"do-not-return"}'::jsonb
+    FROM generate_series(2,101) i`, [c.id]);
+  await query("UPDATE privacy_workflow_records SET version=101 WHERE id=$1",[c.id]);
+  const result = await lookup();
+  assert.equal(result.match,'one');
+  assert.equal(result.incomplete,true);
+  assert.equal(result.history.length,100);
+  assert.ok(result.history.every(x => x.noticeVersion === null && x.source === null));
+  assert.doesNotMatch(JSON.stringify(result), /private-unknown|do-not-return|fixture-only/);
+  assert.match(display(result), /History is incomplete/);
+});
+
+test('conflicting settings close both optional paths and a real fixture withdrawal still suppresses once', async () => {
+  await older();
+  const env = { ADMIN_OWNER_PASSKEY_ENABLED:'true', PRIVACY_OWNER_HISTORY_ENABLED:'true', PRIVACY_WORKFLOWS_ENABLED:'true' };
+  const withdraw = createDatabaseWithdrawal(database, () => privacyMode(env) === 'workflows', () => clock);
+  assert.equal(privacyMode(env), 'off');
+  assert.equal(await withdraw('prior'), 'recorded');
+  env.PRIVACY_WORKFLOWS_ENABLED = 'false';
+  assert.equal(privacyMode(env), 'owner_history');
+  clock = new Date(clock.getTime() + 60_000);
+  assert.equal(await withdraw('prior'), 'already_recorded');
+  assert.equal((await query('SELECT consent_given FROM contacts'))[0].consent_given, 'false');
+  assert.equal((await query('SELECT * FROM privacy_workflow_records')).length, 0);
+  assert.equal((await query('SELECT * FROM privacy_preference_events')).length, 1);
+  const result = await lookup();
+  assert.equal(result.match, 'one');
+  assert.equal(result.ledgerWithdrawalAt, '2026-10-15T10:00:00.000Z');
+  assert.equal(result.suppressed, true);
+  assert.deepEqual(result.history, []);
+});
+
+test('the original full workflow still writes dates that owner mode can read without resending or re-enrolling', async () => {
+  const started = Date.now();
+  const p = await pending();
+  await store.confirm(p.challenge, p.token);
+  const { subject_id } = await consent();
+  const env = { PRIVACY_WORKFLOWS_ENABLED: 'true' };
+  const withdraw = createDatabaseWithdrawal(database, () => privacyMode(env) === 'workflows');
+  assert.equal(await withdraw(subject_id), 'recorded');
+  const before = await storedEvidence();
+  const result = await lookup();
+  assert.equal(result.match, 'one');
+  assert.deepEqual(result.history.map(x => x.action), ['withdrawn', 'confirmed', 'pending']);
+  const [stop, yes] = result.history;
+  assert.ok(started <= Date.parse(yes.recordedAt) && Date.parse(yes.recordedAt) <= Date.parse(stop.recordedAt));
+  assert.ok(Date.parse(stop.recordedAt) <= Date.now() + 1000);
+  assert.ok(result.ledgerWithdrawalAt);
+  assert.ok(result.suppressed);
+  assert.deepEqual(await storedEvidence(), before);
+});

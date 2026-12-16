@@ -1,9 +1,10 @@
+import { privacyMode } from './privacy-mode';
 import { db } from './db';
 import { createPrivacyWorkflowStore,PrivacyWorkflowError } from './privacy-workflow-store';
 import { createPrivacyOperations } from './privacy-workflow-operations';
 import { startPrivacyWorker } from './privacy-worker';
 import { publicSiteOrigin } from './delivery-security';
-export const privacyEnabled=()=>process.env.PRIVACY_WORKFLOWS_ENABLED==='true';
+export const privacyEnabled = () => privacyMode(process.env) === 'workflows';
 function confirmationKey(){const value=process.env.PRIVACY_CONFIRMATION_KEY;return value&&/^[A-Fa-f0-9]{64}$/.test(value)?Buffer.from(value,'hex'):undefined;}
 export const privacyStore=createPrivacyWorkflowStore(db,{ownerEmail:()=>process.env.ADMIN_OWNER_EMAIL,confirmationKey});
 export const privacyOperations=createPrivacyOperations(db,{ownerEmail:()=>process.env.ADMIN_OWNER_EMAIL,mailConfiguration:async()=>{
